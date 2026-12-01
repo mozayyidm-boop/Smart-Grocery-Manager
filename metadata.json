@@ -1,0 +1,6 @@
+{
+  "name": "مدير البقالة الذكي",
+  "description": "نظام ERP ومحاسبة محلي احترافي لإدارة البقالات والتموينات (المرحلة الأولى: البنية المعمارية وقاعدة البيانات ونظام التصميم)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

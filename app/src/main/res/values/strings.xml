@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">مدير البقالة الذكي</string>
+    <string name="app_subtitle">نظام المحاسبة وإدارة التموينات المتكامل</string>
+    <string name="offline_ready_badge">يعمل محلياً بدون إنترنت</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">لوحة التحكم</string>
+    <string name="nav_users">المستخدمون</string>
+    <string name="nav_audit">سجل التدقيق</string>
+    <string name="nav_backup">النسخ الاحتياطي</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_add">إضافة</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_switch_user">تبديل المستخدم</string>
+
+    <!-- Splash -->
+    <string name="splash_loading_db">جاري فحص قاعدة البيانات المحلية وتهيئة المتجر...</string>
+    <string name="splash_version_label">الإصدار التأسيسي 1.0 • بنية محاسبية دقيقة</string>
+
+    <!-- Store Setup -->
+    <string name="setup_title">الإعداد الأولي للمتجر</string>
+    <string name="setup_subtitle">أنشئ ملف البقالة وحساب المالك لبدء العمل المحلي الآمن</string>
+    <string name="setup_section_store">بيانات المتجر الأساسية</string>
+    <string name="setup_section_owner">حساب المالك وصلاحيات الإدارة العليا</string>
+    <string name="setup_section_finance">الإعدادات المالية الافتتاحية</string>
+    <string name="setup_submit">إنشاء المتجر والبدء</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_welcome">مركز القيادة المحاسبي</string>
+    <string name="dashboard_kpi_capital">رأس المال الافتتاحي</string>
+    <string name="dashboard_kpi_users">المستخدمون النشطون</string>
+    <string name="dashboard_kpi_audit">العمليات الموثّقة</string>
+    <string name="dashboard_kpi_backup">النسخ الاحتياطي</string>
+    <string name="dashboard_recent_audit">أحدث حركات سجل التدقيق</string>
+    <string name="dashboard_quick_modules">وحدات النظام الأساسية</string>
+
+    <!-- Users & RBAC -->
+    <string name="users_title">المستخدمون والصلاحيات</string>
+    <string name="users_add_button">إضافة مستخدم جديد</string>
+    <string name="users_permissions_matrix">مصفوفة الصلاحيات حسب الدور</string>
+
+    <!-- Audit Log -->
+    <string name="audit_title">سجل التدقيق المحاسبي</string>
+    <string name="audit_subtitle">توثيق غير قابل للتعديل لكافة العمليات الحساسة في المتجر</string>
+
+    <!-- Backup & Restore -->
+    <string name="backup_title">النسخ الاحتياطي والاستعادة</string>
+    <string name="backup_subtitle">حماية بياناتك المحلية عبر نسخ مشفّرة التحقق (SHA-256) قابلة للاستعادة</string>
+    <string name="backup_export_saf">تصدير نسخة احتياطية إلى ملف</string>
+    <string name="backup_create_local">حفظ لقطة احتياطية سريعة</string>
+    <string name="backup_restore_saf">استعادة من ملف نسخة احتياطية</string>
+
+    <!-- Settings -->
+    <string name="settings_title">إعدادات المتجر والنظام</string>
+    <string name="settings_save_success">تم حفظ إعدادات المتجر وتوثيق التعديل في سجل التدقيق</string>
+</resources>

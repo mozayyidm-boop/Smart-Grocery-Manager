@@ -1,0 +1,343 @@
+package com.example.ui.screens.backup
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.core.util.ArabicFormatters
+import com.example.domain.model.BackupMetadata
+import com.example.domain.model.BackupOperationType
+import com.example.ui.components.BadgeTone
+import com.example.ui.components.ErpConfirmDialog
+import com.example.ui.components.ErpDataTable
+import com.example.ui.components.ErpEmptyState
+import com.example.ui.components.ErpOutlinedButton
+import com.example.ui.components.ErpPageHeader
+import com.example.ui.components.ErpPrimaryButton
+import com.example.ui.components.ErpSecondaryButton
+import com.example.ui.components.ErpSectionCard
+import com.example.ui.components.ErpStatusBadge
+import com.example.ui.components.ErpTableColumn
+import com.example.ui.theme.ErpSizes
+import com.example.ui.theme.ErpSpacing
+import com.example.ui.theme.ErpTextStyles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun BackupScreen(
+    viewModel: BackupViewModel
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var inspectedRecord by remember { mutableStateOf<BackupMetadata?>(null) }
+    var pendingRestoreJson by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingLocalRestoreFile by remember { mutableStateOf<String?>(null) }
+
+    // تصدير نسخة احتياطية عبر Android SAF دون الحاجة لأي صلاحيات تخزين على خيط IO
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        val payload = state.pendingExportPayload
+        if (uri == null || payload == null) {
+            viewModel.onExternalExportCancelled()
+            return@rememberLauncherForActivityResult
+        }
+        coroutineScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.jsonContent.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("تعذر فتح مجرى الكتابة للملف المختار.")
+                    resolveDisplayName(context, uri) ?: payload.suggestedFileName
+                }
+            }.onSuccess { displayName ->
+                viewModel.onExternalExportWritten(displayName)
+            }.onFailure { err ->
+                viewModel.onExternalExportIoError(err.localizedMessage ?: "تعذر حفظ الملف.")
+            }
+        }
+    }
+
+    // استيراد ملف نسخة احتياطية عبر Android SAF على خيط IO
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val content = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("تعذر قراءة الملف المختار.")
+                    val displayName = resolveDisplayName(context, uri) ?: "backup.json"
+                    content to displayName
+                }
+            }.onSuccess { result ->
+                pendingRestoreJson = result
+            }.onFailure { err ->
+                viewModel.onExternalExportIoError(err.localizedMessage ?: "تعذر قراءة ملف النسخة الاحتياطية.")
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = ErpSizes.maxContentWidth)
+                .verticalScroll(rememberScrollState())
+                .padding(ErpSpacing.screenPadding)
+                .testTag("backup_screen"),
+            verticalArrangement = Arrangement.spacedBy(ErpSpacing.sectionGap)
+        ) {
+            ErpPageHeader(
+                title = stringResource(id = R.string.backup_title),
+                subtitle = stringResource(id = R.string.backup_subtitle)
+            )
+
+            if (!state.isLoading && !state.canManageBackup) {
+                ErpSectionCard(title = "صلاحية مقيدة", icon = Icons.Rounded.Lock) {
+                    ErpEmptyState(
+                        icon = Icons.Rounded.Lock,
+                        title = "لا تملك صلاحية النسخ الاحتياطي والاستعادة",
+                        subtitle = "هذه العمليات مخصصة للمالك أو المدير أو المحاسب فقط."
+                    )
+                }
+                return@Column
+            }
+
+            // بطاقة معلومات المحرك الاحتياطي والإجراءات الحقيقية
+            ErpSectionCard(
+                title = "محرك الحماية المحلية (Offline Backup Engine)",
+                subtitle = "إصدار مخطط قاعدة البيانات الحالي: v${state.schemaVersion} • التحقق التشفيري: SHA-256",
+                icon = Icons.Rounded.Backup,
+                headerAction = {
+                    ErpStatusBadge(
+                        text = "بدون فقدان بيانات",
+                        tone = BadgeTone.SUCCESS,
+                        icon = Icons.Rounded.VerifiedUser
+                    )
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ErpPrimaryButton(
+                        text = stringResource(id = R.string.backup_create_local),
+                        icon = Icons.Rounded.Save,
+                        isLoading = state.isBusy,
+                        onClick = viewModel::createLocalSnapshot,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "backup_create_local_button"
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ErpSecondaryButton(
+                            text = stringResource(id = R.string.backup_export_saf),
+                            icon = Icons.Rounded.FileUpload,
+                            enabled = !state.isBusy,
+                            onClick = {
+                                viewModel.prepareExternalExport { suggestedName ->
+                                    createDocumentLauncher.launch(suggestedName)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "backup_export_saf_button"
+                        )
+                        ErpOutlinedButton(
+                            text = stringResource(id = R.string.backup_restore_saf),
+                            icon = Icons.Rounded.FileDownload,
+                            enabled = !state.isBusy,
+                            onClick = {
+                                openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "backup_restore_saf_button"
+                        )
+                    }
+                }
+            }
+
+            // جدول سجل النسخ الاحتياطية
+            ErpSectionCard(
+                title = "سجل النسخ الاحتياطية والاستعادة (${state.history.size})",
+                subtitle = "اضغط على أي سجل لفحص بصمة التحقق SHA-256 أو استعادة اللقطة المحلية",
+                icon = Icons.Rounded.History
+            ) {
+                val columns = remember {
+                    listOf(
+                        ErpTableColumn<BackupMetadata>(
+                            header = "النوع",
+                            weight = 1.1f,
+                            valueProvider = { it.operationType.arabicLabel }
+                        ),
+                        ErpTableColumn<BackupMetadata>(
+                            header = "السجلات",
+                            weight = 0.7f,
+                            isNumeric = true,
+                            align = TextAlign.Center,
+                            valueProvider = { "${it.recordCount}" }
+                        ),
+                        ErpTableColumn<BackupMetadata>(
+                            header = "الحجم",
+                            weight = 0.9f,
+                            isNumeric = true,
+                            align = TextAlign.End,
+                            valueProvider = { ArabicFormatters.formatFileSize(it.sizeBytes) }
+                        ),
+                        ErpTableColumn<BackupMetadata>(
+                            header = "التاريخ",
+                            weight = 1.2f,
+                            isNumeric = true,
+                            align = TextAlign.End,
+                            valueProvider = { ArabicFormatters.formatDateTime(it.createdAt) }
+                        )
+                    )
+                }
+
+                ErpDataTable(
+                    columns = columns,
+                    rows = state.history,
+                    emptyTitle = "لم يتم إنشاء أي نسخة احتياطية بعد",
+                    emptySubtitle = "اضغط على \"حفظ لقطة احتياطية سريعة\" لحماية بيانات المتجر فوراً.",
+                    onRowClick = { inspectedRecord = it }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+
+    inspectedRecord?.let { record ->
+        AlertDialog(
+            onDismissRequest = { inspectedRecord = null },
+            title = { Text("تفاصيل النسخة الاحتياطية", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("الملف: ${record.fileName}", style = MaterialTheme.typography.bodyMedium)
+                    Text("النوع: ${record.operationType.arabicLabel}", style = MaterialTheme.typography.bodyMedium)
+                    Text("المنفّذ: ${record.createdByName}", style = MaterialTheme.typography.bodyMedium)
+                    Text("عدد السجلات: ${record.recordCount} • مخطط v${record.schemaVersion}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "بصمة التحقق SHA-256:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = record.checksumSha256,
+                        style = ErpTextStyles.codeLabel,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                if (record.operationType == BackupOperationType.LOCAL_SNAPSHOT) {
+                    ErpPrimaryButton(
+                        text = "استعادة هذه اللقطة",
+                        onClick = {
+                            val fileName = record.fileName
+                            inspectedRecord = null
+                            pendingLocalRestoreFile = fileName
+                        },
+                        testTag = "restore_local_snapshot_confirm_trigger"
+                    )
+                } else {
+                    TextButton(onClick = { inspectedRecord = null }) {
+                        Text("إغلاق")
+                    }
+                }
+            },
+            dismissButton = {
+                if (record.operationType == BackupOperationType.LOCAL_SNAPSHOT) {
+                    TextButton(onClick = { inspectedRecord = null }) {
+                        Text("إغلاق")
+                    }
+                }
+            }
+        )
+    }
+
+    pendingRestoreJson?.let { (json, fileName) ->
+        ErpConfirmDialog(
+            title = "تأكيد استعادة النسخة الاحتياطية",
+            message = "سيتم التحقق من بصمة SHA-256 للملف \"$fileName\" ثم استبدال بيانات المتجر الحالية ببيانات النسخة المختارة ضمن معاملة آمنة. هل تريد المتابعة؟",
+            confirmText = "نعم، استعادة الآن",
+            isDestructive = true,
+            onConfirm = {
+                pendingRestoreJson = null
+                viewModel.restoreFromJsonContent(json, fileName)
+            },
+            onDismiss = { pendingRestoreJson = null }
+        )
+    }
+
+    pendingLocalRestoreFile?.let { fileName ->
+        ErpConfirmDialog(
+            title = "تأكيد استعادة اللقطة المحلية",
+            message = "سيتم التحقق من سلامة اللقطة المحلية \"$fileName\" واستعادة حالتها الكاملة داخل قاعدة البيانات. هل تريد المتابعة؟",
+            confirmText = "استعادة اللقطة",
+            isDestructive = true,
+            onConfirm = {
+                pendingLocalRestoreFile = null
+                viewModel.restoreFromLocalSnapshot(fileName)
+            },
+            onDismiss = { pendingLocalRestoreFile = null }
+        )
+    }
+}
+
+private fun resolveDisplayName(context: android.content.Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+}
