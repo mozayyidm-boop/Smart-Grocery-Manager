@@ -162,6 +162,25 @@ interface UserDao {
 
     @Query("UPDATE user_accounts SET is_current_session = 1, last_login_at = :loginTimestamp WHERE user_id = :userId")
     suspend fun activateSession(userId: String, loginTimestamp: Long)
+
+    @Query(
+        """
+        UPDATE user_accounts
+        SET pin_hash = :newPinHash, pin_salt = :newPinSalt
+        WHERE user_id = :userId
+          AND store_id = :storeId
+          AND pin_hash = :expectedOldPinHash
+          AND pin_salt = :expectedOldPinSalt
+        """
+    )
+    suspend fun upgradePinHashIfMatches(
+        storeId: String,
+        userId: String,
+        expectedOldPinHash: String,
+        expectedOldPinSalt: String,
+        newPinHash: String,
+        newPinSalt: String
+    ): Int
 }
 
 @Dao

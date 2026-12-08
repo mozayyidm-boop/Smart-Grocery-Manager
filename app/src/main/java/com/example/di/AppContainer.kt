@@ -4,6 +4,8 @@ import android.content.Context
 import com.example.core.feedback.FeedbackManager
 import com.example.data.local.database.DatabaseHolder
 import com.example.data.local.database.SmartGroceryDatabase
+import com.example.data.local.database.StartupVerificationState
+import com.example.data.local.security.OobVerifierHealth
 import com.example.data.repository.AuditLogRepositoryImpl
 import com.example.data.repository.BackupRepositoryImpl
 import com.example.data.repository.CurrencyRepositoryImpl
@@ -22,26 +24,41 @@ import com.example.domain.usecase.BackupRestoreUseCase
 import com.example.domain.usecase.InitializeStoreUseCase
 import com.example.domain.usecase.ManageUsersUseCase
 import com.example.domain.usecase.UpdateStoreAndSettingsUseCase
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * حاوية حقن الاعتماديات بالحقن المباشر عبر البنّاء (Constructor Injection).
  *
- * حماية معمارية (Phase 7.1-C):
+ * حماية معمارية (Phase 7.1-C / C.8-R2):
  * - تم إخفاء مقبض [SmartGroceryDatabase] خلف [DatabaseHolder] الخاص (private) داخل الحاوية
  *   لمنع أي طبقة UI أو مستهلك خارجي من الوصول المباشر إلى DAOs وتجاوز سياسات RBAC.
  */
 class AppContainer(
     context: Context,
     databaseOverride: SmartGroceryDatabase? = null,
-    databaseReopenFactory: ((Context, String) -> SmartGroceryDatabase)? = null
+    databaseReopenFactory: ((Context, String) -> SmartGroceryDatabase)? = null,
+    startupDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    val currentEpochDayProvider: () -> Long = { InventoryRepositoryImpl.defaultSystemEpochDay() }
 ) {
     private val appContext = context.applicationContext
 
     private val databaseHolder: DatabaseHolder = DatabaseHolder(
         context = appContext,
         initialDatabase = databaseOverride,
-        reopenFactory = databaseReopenFactory
+        reopenFactory = databaseReopenFactory,
+        startupDispatcher = startupDispatcher
     )
+
+    val startupState: StateFlow<StartupVerificationState>
+        get() = databaseHolder.startupState
+
+    val isRecoveryUnverified: StateFlow<Boolean>
+        get() = databaseHolder.isRecoveryUnverified
+
+    val oobVerifierHealth: StateFlow<OobVerifierHealth>
+        get() = databaseHolder.oobVerifierHealth
 
     val feedbackManager: FeedbackManager = FeedbackManager()
 
@@ -51,7 +68,10 @@ class AppContainer(
     val settingsRepository: SettingsRepository = SettingsRepositoryImpl(databaseHolder)
     val auditLogRepository: AuditLogRepository = AuditLogRepositoryImpl(databaseHolder)
     val backupRepository: BackupRepository = BackupRepositoryImpl(appContext, databaseHolder)
-    val inventoryRepository: InventoryRepository = InventoryRepositoryImpl(databaseHolder)
+    val inventoryRepository: InventoryRepository = InventoryRepositoryImpl(
+        databaseHolder = databaseHolder,
+        currentEpochDayProvider = currentEpochDayProvider
+    )
 
     val initializeStoreUseCase: InitializeStoreUseCase = InitializeStoreUseCase(storeRepository)
     val manageUsersUseCase: ManageUsersUseCase = ManageUsersUseCase(
@@ -71,6 +91,6 @@ class AppContainer(
     )
 
     internal fun closeDatabase() {
-        runCatching { databaseHolder.db.close() }
+        databaseHolder.closeForShutdown()
     }
 }

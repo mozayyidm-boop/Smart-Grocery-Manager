@@ -20,7 +20,8 @@ enum class AuditAction(val arabicTitle: String) {
     PRODUCT_CREATED("إضافة صنف جديد"),
     PRODUCT_UPDATED("تعديل بيانات صنف"),
     PRODUCT_ARCHIVED("أرشفة صنف"),
-    STOCK_MOVEMENT_POSTED("ترحيل حركة مخزون");
+    STOCK_MOVEMENT_POSTED("ترحيل حركة مخزون"),
+    SECURITY_KEY_REENROLLED("إعادة تأسيس مفتاح الاستعادة");
 
     companion object {
         fun fromNameOrDefault(value: String?): AuditAction =

@@ -178,6 +178,7 @@ class ManageUsersUseCase(
 
         val settings = settingsRepository.getSettings(storeId)
         val requirePin = settings?.requirePinOnUserSwitch ?: true
+        var verifiedPinForUpgrade: String? = null
         if (requirePin) {
             val normalizedPin = Money.normalizeDigits(enteredPin.trim())
             val valid = PinHasher.verifyPin(normalizedPin, targetUser.pinSalt, targetUser.pinHash)
@@ -199,27 +200,45 @@ class ManageUsersUseCase(
                 )
                 return AppResult.Error("رمز الدخول (PIN) غير صحيح.", AppErrorCode.AUTHENTICATION_FAILED)
             }
+            if (PinHasher.needsPbkdf2Upgrade(targetUser.pinHash)) {
+                verifiedPinForUpgrade = normalizedPin
+            }
         }
 
         val now = System.currentTimeMillis()
-        val switchResult = userRepository.switchActiveSession(storeId, targetUser.userId, now)
-        if (switchResult is AppResult.Error) return switchResult
+        val switchedUser: UserAccount = if (verifiedPinForUpgrade != null) {
+            when (
+                val upgradeRes = userRepository.switchActiveSessionAndUpgradePinIfVerified(
+                    storeId = storeId,
+                    targetUserId = targetUser.userId,
+                    verifiedRawPin = verifiedPinForUpgrade,
+                    loginTimestamp = now
+                )
+            ) {
+                is AppResult.Error -> return upgradeRes
+                is AppResult.Success -> upgradeRes.data
+            }
+        } else {
+            val switchResult = userRepository.switchActiveSession(storeId, targetUser.userId, now)
+            if (switchResult is AppResult.Error) return switchResult
+            targetUser.copy(isCurrentSession = true, lastLoginAt = now)
+        }
 
         auditLogRepository.recordLog(
             AuditLog(
                 logId = ArabicFormatters.generateRecordId("AUD"),
                 storeId = storeId,
-                actorUserId = targetUser.userId,
-                actorName = targetUser.fullName,
-                actorRole = targetUser.role,
+                actorUserId = switchedUser.userId,
+                actorName = switchedUser.fullName,
+                actorRole = switchedUser.role,
                 action = AuditAction.USER_SWITCHED,
                 entityType = AuditEntityType.USER,
-                entityId = targetUser.userId,
-                summary = "تبديل الجلسة النشطة من \"${currentActor.fullName}\" إلى \"${targetUser.fullName}\" (${targetUser.role.arabicTitle})",
+                entityId = switchedUser.userId,
+                summary = "تبديل الجلسة النشطة من \"${currentActor.fullName}\" إلى \"${switchedUser.fullName}\" (${switchedUser.role.arabicTitle})",
                 financialAmount = null,
                 timestamp = now
             )
         )
-        return AppResult.Success(targetUser.copy(isCurrentSession = true, lastLoginAt = now))
+        return AppResult.Success(switchedUser)
     }
 }

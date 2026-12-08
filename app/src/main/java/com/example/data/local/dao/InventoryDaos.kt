@@ -331,6 +331,55 @@ interface StockLedgerDao {
         productId: String
     ): Flow<List<ProductBatchEntity>>
 
+    @Query(
+        """
+        SELECT * FROM product_batches
+        WHERE store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+        ORDER BY expiry_date_epoch_day ASC, batch_number ASC, batch_id ASC
+        """
+    )
+    suspend fun getBatchesForProductFefo(
+        storeId: String,
+        warehouseId: String,
+        productId: String
+    ): List<ProductBatchEntity>
+
+    @Query(
+        """
+        SELECT * FROM product_batches
+        WHERE store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+          AND expiry_date_epoch_day >= :todayEpochDay
+        ORDER BY expiry_date_epoch_day ASC, batch_number ASC, batch_id ASC
+        """
+    )
+    suspend fun getNonExpiredBatchesForProductFefo(
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        todayEpochDay: Long
+    ): List<ProductBatchEntity>
+
+    @Query(
+        """
+        SELECT * FROM product_batches
+        WHERE store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+          AND expiry_date_epoch_day < :todayEpochDay
+        ORDER BY expiry_date_epoch_day ASC, batch_number ASC, batch_id ASC
+        """
+    )
+    suspend fun getExpiredBatchesForProductFefo(
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        todayEpochDay: Long
+    ): List<ProductBatchEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBatch(batch: ProductBatchEntity)
 
@@ -343,6 +392,26 @@ interface StockLedgerDao {
         """
     )
     suspend fun updateBatchQty(batchId: String, newQty: BigDecimal, updatedAt: Long): Int
+
+    @Query(
+        """
+        UPDATE product_batches
+        SET qty_remaining = :newQty,
+            updated_at = :updatedAt
+        WHERE batch_id = :batchId
+          AND store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+        """
+    )
+    suspend fun updateBatchQtyScoped(
+        batchId: String,
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        newQty: BigDecimal,
+        updatedAt: Long
+    ): Int
 
     // استعلامات شاملة للنسخ الاحتياطي الكامل V3 (17 جدولاً)
     @Query("SELECT * FROM stock_balances WHERE store_id = :storeId ORDER BY warehouse_id ASC, product_id ASC")

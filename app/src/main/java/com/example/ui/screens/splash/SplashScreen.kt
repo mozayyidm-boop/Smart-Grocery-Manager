@@ -45,7 +45,8 @@ import com.example.ui.theme.ErpTheme
 fun SplashScreen(
     viewModel: SplashViewModel,
     onNavigateToSetup: () -> Unit,
-    onNavigateToDashboard: () -> Unit
+    onNavigateToDashboard: () -> Unit,
+    onNavigateToRecovery: () -> Unit = {}
 ) {
     val destination by viewModel.destination.collectAsStateWithLifecycle()
 
@@ -53,6 +54,7 @@ fun SplashScreen(
         when (destination) {
             SplashDestination.StoreSetup -> onNavigateToSetup()
             SplashDestination.Dashboard -> onNavigateToDashboard()
+            SplashDestination.RecoveryRequired -> onNavigateToRecovery()
             SplashDestination.Loading -> Unit
         }
     }

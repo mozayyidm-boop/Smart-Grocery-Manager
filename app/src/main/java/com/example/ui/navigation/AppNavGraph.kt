@@ -23,8 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +50,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,12 +63,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.storage.StoreLogoStorage
+import com.example.data.local.database.StartupVerificationState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -77,15 +89,17 @@ import com.example.ui.screens.backup.BackupScreen
 import com.example.ui.screens.backup.BackupViewModel
 import com.example.ui.screens.dashboard.DashboardScreen
 import com.example.ui.screens.dashboard.DashboardViewModel
+import com.example.ui.screens.inventory.InventoryScreen
+import com.example.ui.screens.inventory.InventoryViewModel
 import com.example.ui.screens.modules.CashBoxScreen
 import com.example.ui.screens.modules.CustomersDebtsScreen
 import com.example.ui.screens.modules.ExpensesScreen
-import com.example.ui.screens.modules.InventoryScreen
-import com.example.ui.screens.modules.PosScreen
 import com.example.ui.screens.modules.PurchasesScreen
 import com.example.ui.screens.modules.ReportsScreen
 import com.example.ui.screens.modules.SalesScreen
 import com.example.ui.screens.more.MoreMenuScreen
+import com.example.ui.screens.pos.PosScreen
+import com.example.ui.screens.pos.PosViewModel
 import com.example.ui.screens.settings.SettingsScreen
 import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.setup.StoreSetupScreen
@@ -99,11 +113,185 @@ import com.example.ui.theme.ErpSizes
 import com.example.ui.theme.ErpSpacing
 import kotlinx.coroutines.launch
 
+@Volatile
+internal var onEmergencyRecoveryStoreClearedForTests: (() -> Unit)? = null
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartGroceryAppRoot(
     container: AppContainer,
     navController: NavHostController = rememberNavController()
+) {
+    val startupState by container.startupState.collectAsStateWithLifecycle()
+
+    // بوابة الإقلاع الموحدة (Phase 7.1-C.8-R2):
+    // - VERIFYING: شاشة تحقق خفيفة بدون أي ViewModel أو اشتراك Room حتى يكتمل فحص الإقلاع على Dispatchers.IO.
+    // - RECOVERY_UNVERIFIED: واجهة الاستعادة الطارئة المعزولة بـ ViewModelStore محلي يُصفّى فور الخروج.
+    // - READY: مسار التطبيق الاعتيادي بعد التحقق الكامل من القاعدة والمشغّلات.
+    when (startupState) {
+        StartupVerificationState.VERIFYING -> {
+            StartupVerificationGuardScreen()
+            return
+        }
+        StartupVerificationState.RECOVERY_UNVERIFIED -> {
+            EmergencyRecoveryOnlyRoot(container = container)
+            return
+        }
+        StartupVerificationState.READY -> {
+            SmartGroceryNormalAppRoot(
+                container = container,
+                navController = navController
+            )
+        }
+    }
+}
+
+@Composable
+private fun StartupVerificationGuardScreen() {
+    BackHandler(enabled = true) {
+        // يُمنع تجاوز فحص الإقلاع الأمني بزر الرجوع
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(ErpSpacing.lg)
+                .testTag("startup_verification_guard_screen"),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(ErpBorders.hairline, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(ErpSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(ErpSpacing.md),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = "فحص سلامة قاعدة البيانات عند الإقلاع",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                    Text(
+                        text = "جارٍ التحقق من سلامة قاعدة البيانات...",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "يُفحص سجل الاستعادة وملفات القاعدة ومشغّلات الحماية المحاسبية قبل فتح العمليات.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EmergencyRecoveryOnlyRoot(
+    container: AppContainer
+) {
+    BackHandler(enabled = true) {
+        // يُمنع الخروج من وضع الاستعادة الطارئة قبل إتمام التحقق والاعتماد
+    }
+
+    // B7: عزل BackupViewModel الخاص بالاستعادة الطارئة في ViewModelStore محلي يُفرّغ فور مغادرة وضع الطوارئ
+    val localStoreOwner = remember {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = ViewModelStore()
+        }
+    }
+    DisposableEffect(localStoreOwner) {
+        onDispose {
+            localStoreOwner.viewModelStore.clear()
+            onEmergencyRecoveryStoreClearedForTests?.invoke()
+        }
+    }
+
+    CompositionLocalProvider(LocalViewModelStoreOwner provides localStoreOwner) {
+        val recoveryBackupVm: BackupViewModel = viewModel(
+            key = "emergency_recovery_backup_vm",
+            viewModelStoreOwner = localStoreOwner,
+            factory = simpleFactory {
+                BackupViewModel(
+                    storeRepository = container.storeRepository,
+                    userRepository = container.userRepository,
+                    backupRepository = container.backupRepository,
+                    backupRestoreUseCase = container.backupRestoreUseCase,
+                    feedbackManager = container.feedbackManager
+                )
+            }
+        )
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    text = "وضع الاستعادة الطارئة",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "النظام مقفول لحماية البيانات المالية والمخزنية",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            titleContentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .testTag("emergency_recovery_only_root")
+            ) {
+                BackupScreen(viewModel = recoveryBackupVm)
+                ErpFeedbackHost(
+                    feedbackManager = container.feedbackManager,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SmartGroceryNormalAppRoot(
+    container: AppContainer,
+    navController: NavHostController
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -125,6 +313,7 @@ fun SmartGroceryAppRoot(
         }
     )
     val sharedState by sharedDashboardVm.uiState.collectAsStateWithLifecycle()
+    val isRecoveryUnverified by container.isRecoveryUnverified.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -155,7 +344,7 @@ fun SmartGroceryAppRoot(
                             Column {
                                 TopAppBar(
                                     navigationIcon = {
-                                        if (!isTablet) {
+                                        if (!isTablet && !isRecoveryUnverified) {
                                             IconButton(
                                                 onClick = { scope.launch { drawerState.open() } },
                                                 modifier = Modifier.testTag("open_erp_drawer_button")
@@ -202,7 +391,7 @@ fun SmartGroceryAppRoot(
                         }
                     },
                     bottomBar = {
-                        if (showMainChrome && !isTablet) {
+                        if (showMainChrome && !isTablet && !isRecoveryUnverified) {
                             Column {
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 NavigationBar(
@@ -254,7 +443,7 @@ fun SmartGroceryAppRoot(
                             .padding(innerPadding)
                     ) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                        if (showMainChrome && isTablet) {
+                        if (showMainChrome && isTablet && !isRecoveryUnverified) {
                             ErpSidebarMenu(
                                 storeName = sharedState.store?.name ?: "مدير البقالة الذكي",
                                 storeLogoPath = sharedState.store?.logoPath.orEmpty(),
@@ -277,7 +466,12 @@ fun SmartGroceryAppRoot(
                         ) {
                             composable(AppRoute.SPLASH) {
                                 val vm: SplashViewModel = viewModel(
-                                    factory = simpleFactory { SplashViewModel(container.storeRepository) }
+                                    factory = simpleFactory {
+                                        SplashViewModel(
+                                            storeRepository = container.storeRepository,
+                                            isRecoveryUnverified = container.isRecoveryUnverified
+                                        )
+                                    }
                                 )
                                 SplashScreen(
                                     viewModel = vm,
@@ -289,6 +483,12 @@ fun SmartGroceryAppRoot(
                                     onNavigateToDashboard = {
                                         navController.navigate(AppRoute.DASHBOARD) {
                                             popUpTo(AppRoute.SPLASH) { inclusive = true }
+                                        }
+                                    },
+                                    onNavigateToRecovery = {
+                                        navController.navigate(AppRoute.BACKUP) {
+                                            popUpTo(AppRoute.SPLASH) { inclusive = true }
+                                            launchSingleTop = true
                                         }
                                     }
                                 )
@@ -323,9 +523,20 @@ fun SmartGroceryAppRoot(
                             }
 
                             composable(AppRoute.POS) {
+                                val vm: PosViewModel = viewModel(
+                                    factory = simpleFactory {
+                                        PosViewModel(
+                                            storeRepository = container.storeRepository,
+                                            userRepository = container.userRepository,
+                                            inventoryRepository = container.inventoryRepository,
+                                            isRecoveryUnverifiedFlow = container.isRecoveryUnverified,
+                                            currentEpochDayProvider = container.currentEpochDayProvider,
+                                            feedbackManager = container.feedbackManager
+                                        )
+                                    }
+                                )
                                 PosScreen(
-                                    store = sharedState.store,
-                                    activeUser = sharedState.activeUser,
+                                    viewModel = vm,
                                     onOpenSettings = { navigateToSection(AppRoute.SETTINGS) },
                                     onOpenInventory = { navigateToSection(AppRoute.INVENTORY) }
                                 )
@@ -343,9 +554,20 @@ fun SmartGroceryAppRoot(
                             }
 
                             composable(AppRoute.INVENTORY) {
+                                val vm: InventoryViewModel = viewModel(
+                                    factory = simpleFactory {
+                                        InventoryViewModel(
+                                            storeRepository = container.storeRepository,
+                                            userRepository = container.userRepository,
+                                            settingsRepository = container.settingsRepository,
+                                            inventoryRepository = container.inventoryRepository,
+                                            isRecoveryUnverifiedFlow = container.isRecoveryUnverified,
+                                            currentEpochDayProvider = container.currentEpochDayProvider
+                                        )
+                                    }
+                                )
                                 InventoryScreen(
-                                    store = sharedState.store,
-                                    settings = sharedState.settings,
+                                    viewModel = vm,
                                     onOpenSettings = { navigateToSection(AppRoute.SETTINGS) }
                                 )
                             }
@@ -448,23 +670,98 @@ fun SmartGroceryAppRoot(
                             feedbackManager = container.feedbackManager,
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
+
+                        // حاجز أمان غير قابل للتجاهل عند فشل التحقق من تعافي قاعدة البيانات (CRITICAL_RECOVERY_UNVERIFIED)
+                        if (isRecoveryUnverified && currentRoute != AppRoute.BACKUP) {
+                            BackHandler(enabled = true) {
+                                // يُمنع تجاوز شاشة الحماية بزر الرجوع قبل إتمام الاستعادة الموثّقة
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f))
+                                    .clickable(enabled = false) {}
+                                    .padding(ErpSpacing.lg)
+                                    .testTag("global_recovery_unverified_guard"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(ErpSpacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(ErpSpacing.md),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = "توقف أمان حرج لقاعدة البيانات",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(44.dp)
+                                        )
+                                        Text(
+                                            text = "تم إيقاف العمليات لحماية البيانات",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            text = "تعذّر التحقق من تعافي قاعدة البيانات بعد خطأ حرج أثناء الاستعادة (CRITICAL_RECOVERY_UNVERIFIED). تم حجب جميع عمليات البيع والمخزون والتعديل تلقائياً مع الحفاظ على ملف التراجع الأصلي دون حذف.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Button(
+                                            onClick = {
+                                                navController.navigate(AppRoute.BACKUP) {
+                                                    if (currentRoute == AppRoute.SPLASH) {
+                                                        popUpTo(AppRoute.SPLASH) { inclusive = true }
+                                                    } else {
+                                                        popUpTo(navController.graph.findStartDestination().id) {
+                                                            saveState = true
+                                                        }
+                                                    }
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.onError
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = ErpSizes.minTouchTarget)
+                                                .testTag("recovery_unverified_open_backup_button")
+                                        ) {
+                                            Text(
+                                                text = "الانتقال إلى شاشة الاستعادة الطارئة",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
         }
 
-        LaunchedEffect(showMainChrome, isTablet) {
-            if ((!showMainChrome || isTablet) && drawerState.isOpen) {
+        LaunchedEffect(showMainChrome, isTablet, isRecoveryUnverified) {
+            if ((!showMainChrome || isTablet || isRecoveryUnverified) && drawerState.isOpen) {
                 drawerState.close()
             }
         }
 
-        BackHandler(enabled = showMainChrome && !isTablet && drawerState.isOpen) {
+        BackHandler(enabled = showMainChrome && !isTablet && !isRecoveryUnverified && drawerState.isOpen) {
             scope.launch { drawerState.close() }
         }
 
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = showMainChrome && !isTablet,
+            gesturesEnabled = showMainChrome && !isTablet && !isRecoveryUnverified,
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = MaterialTheme.colorScheme.surface,

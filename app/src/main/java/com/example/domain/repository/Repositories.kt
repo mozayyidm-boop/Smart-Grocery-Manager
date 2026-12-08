@@ -1,6 +1,7 @@
 package com.example.domain.repository
 
 import com.example.core.result.AppResult
+import com.example.data.local.security.OobVerifierHealth
 import com.example.domain.model.AppSettings
 import com.example.domain.model.AuditEntityType
 import com.example.domain.model.AuditLog
@@ -13,6 +14,8 @@ import com.example.domain.model.Store
 import com.example.domain.model.StoreCurrencyConfig
 import com.example.domain.model.UserAccount
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.math.BigDecimal
 
 interface StoreRepository {
@@ -84,6 +87,16 @@ interface UserRepository {
     suspend fun createUser(user: UserAccount): AppResult<Unit>
     suspend fun updateUserStatus(userId: String, isActive: Boolean): AppResult<Unit>
     suspend fun switchActiveSession(storeId: String, targetUserId: String, loginTimestamp: Long): AppResult<Unit>
+    suspend fun switchActiveSessionAndUpgradePinIfVerified(
+        storeId: String,
+        targetUserId: String,
+        verifiedRawPin: String,
+        loginTimestamp: Long
+    ): AppResult<UserAccount>
+    suspend fun revokeOwnerRecoveryAccess(storeId: String, ownerUserId: String): AppResult<Unit> =
+        AppResult.Success(Unit)
+    suspend fun reconcileOwnerRecoveryStore(storeId: String): AppResult<Unit> =
+        AppResult.Success(Unit)
 }
 
 interface SettingsRepository {
@@ -106,6 +119,8 @@ interface AuditLogRepository {
 
 interface BackupRepository {
     val currentSchemaVersion: Int
+    fun observeRecoveryUnverified(): StateFlow<Boolean>
+    fun observeOobVerifierHealth(): StateFlow<OobVerifierHealth> = MutableStateFlow(OobVerifierHealth.HEALTHY)
     fun observeBackupHistory(storeId: String): Flow<List<BackupMetadata>>
     fun observeLatestBackup(storeId: String): Flow<BackupMetadata?>
     suspend fun buildBackupPayload(storeId: String, actor: UserAccount): AppResult<BackupPayload>
@@ -124,6 +139,24 @@ interface BackupRepository {
         sourceFileName: String,
         actor: UserAccount
     ): AppResult<BackupMetadata>
+    suspend fun emergencyRestoreFromJson(
+        jsonContent: String,
+        sourceFileName: String,
+        ownerPin: String,
+        storeId: String? = null
+    ): AppResult<BackupMetadata>
+    suspend fun emergencyRestoreFromRollback(
+        ownerPin: String,
+        storeId: String? = null
+    ): AppResult<BackupMetadata>
+    suspend fun reinitializeOwnerRecoveryStore(
+        storeId: String,
+        actor: UserAccount,
+        enteredOwnerPin: String
+    ): AppResult<Unit>
+    fun hasPreservedRollbackArtifact(): Boolean
+    suspend fun inspectPreservedRollbackArtifact(): Boolean = hasPreservedRollbackArtifact()
+    suspend fun resolveRecoveryStoreIdOutOfBand(): String? = null
     suspend fun readLocalSnapshotJson(fileName: String): AppResult<String>
     suspend fun recordBackupMetadata(metadata: BackupMetadata, operationType: BackupOperationType): AppResult<Unit>
 }

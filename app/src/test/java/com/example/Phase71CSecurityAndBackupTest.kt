@@ -28,15 +28,21 @@ import com.example.domain.repository.CreateProductRequest
 import com.example.domain.usecase.CreateUserRequest
 import com.example.domain.usecase.StoreInitializationRequest
 import com.example.domain.usecase.UpdateStoreAndSettingsRequest
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.example.ui.screens.audit.AuditLogViewModel
 import com.example.ui.screens.dashboard.DashboardViewModel
 import com.example.ui.screens.settings.SettingsViewModel
 import com.example.ui.screens.setup.StoreSetupViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -349,65 +355,93 @@ class Phase71CSecurityAndBackupTest {
             )
 
             // 4. التحقق من DashboardViewModel و AuditLogViewModel عند التبديل إلى CASHIER ثم VIEWER ثم OWNER
-            val dashVm = DashboardViewModel(
-                storeRepository = container.storeRepository,
-                userRepository = container.userRepository,
-                settingsRepository = container.settingsRepository,
-                auditLogRepository = container.auditLogRepository,
-                backupRepository = container.backupRepository,
-                manageUsersUseCase = container.manageUsersUseCase,
-                feedbackManager = container.feedbackManager
-            )
-            val auditVm = AuditLogViewModel(
-                storeRepository = container.storeRepository,
-                userRepository = container.userRepository,
-                auditLogRepository = container.auditLogRepository
-            )
+            Dispatchers.setMain(Dispatchers.Unconfined)
+            val vmStore = ViewModelStore()
+            val dashVm = ViewModelProvider(
+                vmStore,
+                object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        DashboardViewModel(
+                            storeRepository = container.storeRepository,
+                            userRepository = container.userRepository,
+                            settingsRepository = container.settingsRepository,
+                            auditLogRepository = container.auditLogRepository,
+                            backupRepository = container.backupRepository,
+                            manageUsersUseCase = container.manageUsersUseCase,
+                            feedbackManager = container.feedbackManager
+                        ) as T
+                }
+            )[DashboardViewModel::class.java]
+            val auditVm = ViewModelProvider(
+                vmStore,
+                object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        AuditLogViewModel(
+                            storeRepository = container.storeRepository,
+                            userRepository = container.userRepository,
+                            auditLogRepository = container.auditLogRepository
+                        ) as T
+                }
+            )[AuditLogViewModel::class.java]
 
             val dashJob = backgroundScope.launch { dashVm.uiState.collect {} }
             val auditJob = backgroundScope.launch { auditVm.uiState.collect {} }
-            advanceUntilIdle()
+            try {
+                advanceUntilIdle()
 
-            // أثناء جلسة OWNER -> الصلاحيات والسجلات مرئية
-            val ownerDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == owner.userId }
-            assertTrue(ownerDash.canViewFinancialSummary)
-            assertTrue(ownerDash.canViewAuditLog)
-            assertTrue(ownerDash.totalAuditCount > 0)
-            assertTrue(ownerDash.recentAuditLogs.isNotEmpty())
-            val ownerAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == owner.userId }
-            assertTrue(ownerAudit.canViewAuditLog)
-            assertTrue(ownerAudit.logs.isNotEmpty())
+                // أثناء جلسة OWNER -> الصلاحيات والسجلات مرئية
+                val ownerDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == owner.userId }
+                assertTrue(ownerDash.canViewFinancialSummary)
+                assertTrue(ownerDash.canViewAuditLog)
+                assertTrue(ownerDash.totalAuditCount > 0)
+                assertTrue(ownerDash.recentAuditLogs.isNotEmpty())
+                val ownerAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == owner.userId }
+                assertTrue(ownerAudit.canViewAuditLog)
+                assertTrue(ownerAudit.logs.isNotEmpty())
 
-            // التبديل إلى CASHIER -> صفر سجلات تدقيق و zero financial summary
-            assertTrue(container.manageUsersUseCase.switchActiveUser(storeId, owner, cashier.userId, "3333") is AppResult.Success)
-            val cashierDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == cashier.userId }
-            assertFalse(cashierDash.canViewFinancialSummary)
-            assertFalse(cashierDash.canViewAuditLog)
-            assertFalse(cashierDash.canManageBackup)
-            assertEquals(0, cashierDash.totalAuditCount)
-            assertTrue(cashierDash.recentAuditLogs.isEmpty())
-            val cashierAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == cashier.userId }
-            assertFalse(cashierAudit.canViewAuditLog)
-            assertTrue(cashierAudit.logs.isEmpty())
+                // التبديل إلى CASHIER -> صفر سجلات تدقيق و zero financial summary
+                assertTrue(container.manageUsersUseCase.switchActiveUser(storeId, owner, cashier.userId, "3333") is AppResult.Success)
+                val cashierDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == cashier.userId }
+                assertFalse(cashierDash.canViewFinancialSummary)
+                assertFalse(cashierDash.canViewAuditLog)
+                assertFalse(cashierDash.canManageBackup)
+                assertEquals(0, cashierDash.totalAuditCount)
+                assertTrue(cashierDash.recentAuditLogs.isEmpty())
+                val cashierAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == cashier.userId }
+                assertFalse(cashierAudit.canViewAuditLog)
+                assertTrue(cashierAudit.logs.isEmpty())
 
-            // التبديل إلى VIEWER -> نفس العزل الكامل
-            assertTrue(container.manageUsersUseCase.switchActiveUser(storeId, cashier, viewer.userId, "5555") is AppResult.Success)
-            val viewerDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == viewer.userId }
-            assertFalse(viewerDash.canViewFinancialSummary)
-            assertFalse(viewerDash.canViewAuditLog)
-            assertEquals(0, viewerDash.totalAuditCount)
-            assertTrue(viewerDash.recentAuditLogs.isEmpty())
-            val viewerAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == viewer.userId }
-            assertFalse(viewerAudit.canViewAuditLog)
-            assertTrue(viewerAudit.logs.isEmpty())
+                // التبديل إلى VIEWER -> نفس العزل الكامل
+                assertTrue(container.manageUsersUseCase.switchActiveUser(storeId, cashier, viewer.userId, "5555") is AppResult.Success)
+                val viewerDash = dashVm.uiState.first { !it.isLoading && it.activeUser?.userId == viewer.userId }
+                assertFalse(viewerDash.canViewFinancialSummary)
+                assertFalse(viewerDash.canViewAuditLog)
+                assertEquals(0, viewerDash.totalAuditCount)
+                assertTrue(viewerDash.recentAuditLogs.isEmpty())
+                val viewerAudit = auditVm.uiState.first { !it.isLoading && it.activeUser?.userId == viewer.userId }
+                assertFalse(viewerAudit.canViewAuditLog)
+                assertTrue(viewerAudit.logs.isEmpty())
 
-            // التحقق من توثيق محاولات PERMISSION_DENIED في سجل التدقيق
-            val deniedLogs = container.auditLogRepository.observeLogs(owner, storeId, AuditEntityType.SECURITY, "").first()
-                .filter { it.action == AuditAction.PERMISSION_DENIED }
-            assertTrue("Expected PERMISSION_DENIED audit records", deniedLogs.isNotEmpty())
+                // التحقق من توثيق محاولات PERMISSION_DENIED في سجل التدقيق (على مستوى المخزون/الأصناف والمستوى الأمني للنسخ الاحتياطي)
+                val deniedBackupUseCase = container.backupRestoreUseCase.prepareExportPayload(storeId, viewer)
+                assertTrue("VIEWER must be denied backup export via use case", deniedBackupUseCase is AppResult.Error)
+                assertEquals(AppErrorCode.PERMISSION_DENIED, (deniedBackupUseCase as AppResult.Error).code)
 
-            dashJob.cancel()
-            auditJob.cancel()
+                val allDeniedLogs = container.auditLogRepository.observeLogs(owner, storeId, null, "").first()
+                    .filter { it.action == AuditAction.PERMISSION_DENIED }
+                assertTrue("Expected PERMISSION_DENIED audit records across inventory/product/warehouse", allDeniedLogs.isNotEmpty())
+
+                val securityDeniedLogs = container.auditLogRepository.observeLogs(owner, storeId, AuditEntityType.SECURITY, "").first()
+                    .filter { it.action == AuditAction.PERMISSION_DENIED }
+                assertTrue("Expected SECURITY PERMISSION_DENIED audit records", securityDeniedLogs.isNotEmpty())
+            } finally {
+                dashJob.cancel()
+                auditJob.cancel()
+                vmStore.clear()
+                Dispatchers.resetMain()
+            }
         } finally {
             db.close()
         }
@@ -703,7 +737,7 @@ class Phase71CSecurityAndBackupTest {
             val backupPayload = (exportRes as AppResult.Success).data
             val rootJson = JSONObject(backupPayload.jsonContent)
             assertEquals(3, rootJson.getInt("schemaVersion"))
-            val dataObj = rootJson.getJSONObject("data")
+            val dataObj = JSONObject(rootJson.getString("dataPayload"))
             val expectedKeys = listOf(
                 "store", "storeCurrencies", "exchangeRates", "settings", "users", "auditLogs", "backupRecords",
                 "warehouses", "productCategories", "unitsOfMeasure", "products", "productUnitConversions",
@@ -1376,7 +1410,7 @@ class Phase71CSecurityAndBackupTest {
             )
             rawV1.execSQL(
                 """
-                CREATE TABLE IF NOT EXISTS `users` (
+                CREATE TABLE IF NOT EXISTS `user_accounts` (
                     `user_id` TEXT NOT NULL, `store_id` TEXT NOT NULL, `full_name` TEXT NOT NULL,
                     `username` TEXT NOT NULL, `role` TEXT NOT NULL, `pin_hash` TEXT NOT NULL, `pin_salt` TEXT NOT NULL,
                     `is_active` INTEGER NOT NULL, `is_current_session` INTEGER NOT NULL,
@@ -1385,8 +1419,8 @@ class Phase71CSecurityAndBackupTest {
                 )
                 """.trimIndent()
             )
-            rawV1.execSQL("CREATE INDEX IF NOT EXISTS `index_users_store_id` ON `users` (`store_id`)")
-            rawV1.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_users_store_id_username` ON `users` (`store_id`, `username`)")
+            rawV1.execSQL("CREATE INDEX IF NOT EXISTS `index_user_accounts_store_id` ON `user_accounts` (`store_id`)")
+            rawV1.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_user_accounts_store_id_username` ON `user_accounts` (`store_id`, `username`)")
             rawV1.execSQL(
                 """
                 CREATE TABLE IF NOT EXISTS `app_settings` (
@@ -1409,14 +1443,14 @@ class Phase71CSecurityAndBackupTest {
                 """.trimIndent()
             )
             rawV1.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_store_id_timestamp` ON `audit_logs` (`store_id`, `timestamp`)")
-            rawV1.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_entity_type` ON `audit_logs` (`entity_type`)")
+            rawV1.execSQL("CREATE INDEX IF NOT EXISTS `index_audit_logs_store_id_entity_type` ON `audit_logs` (`store_id`, `entity_type`)")
             rawV1.execSQL(
                 """
                 CREATE TABLE IF NOT EXISTS `backup_records` (
                     `backup_id` TEXT NOT NULL, `store_id` TEXT NOT NULL, `file_name` TEXT NOT NULL,
-                    `created_at` INTEGER NOT NULL, `created_by_user_id` TEXT NOT NULL, `created_by_name` TEXT NOT NULL,
-                    `record_count` INTEGER NOT NULL, `size_bytes` INTEGER NOT NULL, `sha256_checksum` TEXT NOT NULL,
-                    `operation_type` TEXT NOT NULL, PRIMARY KEY(`backup_id`),
+                    `operation_type` TEXT NOT NULL, `schema_version` INTEGER NOT NULL, `record_count` INTEGER NOT NULL,
+                    `size_bytes` INTEGER NOT NULL, `checksum_sha256` TEXT NOT NULL, `created_by_user_id` TEXT NOT NULL,
+                    `created_by_name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`backup_id`),
                     FOREIGN KEY(`store_id`) REFERENCES `stores`(`store_id`) ON UPDATE NO ACTION ON DELETE CASCADE
                 )
                 """.trimIndent()
@@ -1425,7 +1459,7 @@ class Phase71CSecurityAndBackupTest {
 
             val t0 = 1710000000000L
             rawV1.execSQL("INSERT INTO stores VALUES ('STR-V1', 'بقالة الإصدار الأول', 'CR1', 'TX1', '777', 'تعز', 'YER', '100000.00', '0.00', 1, 1, $t0, $t0)")
-            rawV1.execSQL("INSERT INTO users VALUES ('USR-V1', 'STR-V1', 'مالك الإصدار الأول', 'owner_v1', 'OWNER', 'hash', 'salt', 1, 1, $t0, $t0)")
+            rawV1.execSQL("INSERT INTO user_accounts VALUES ('USR-V1', 'STR-V1', 'مالك الإصدار الأول', 'owner_v1', 'OWNER', 'hash', 'salt', 1, 1, $t0, $t0)")
             rawV1.execSQL("INSERT INTO app_settings VALUES ('STR-V1', 'LIGHT', 7, 1, 'شكراً', 5, $t0)")
             rawV1.execSQL("INSERT INTO audit_logs VALUES ('AUD-V1', 'STR-V1', 'USR-V1', 'مالك الإصدار الأول', 'OWNER', 'STORE_CREATED', 'STORE', 'STR-V1', 'تأسيس V1', '100000.00', $t0)")
             rawV1.version = 1

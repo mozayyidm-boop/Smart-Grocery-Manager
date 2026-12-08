@@ -404,3 +404,48 @@ data class LedgerReconciliationReport(
     val isConsistent: Boolean,
     val discrepancyNotes: List<String>
 )
+
+/**
+ * حالة اتساق أرصدة الدفعات مع رصيد المخزون الدفتري (فحص تشخيصي قرائي فقط — Phase 7.2-U3).
+ */
+enum class BatchConsistencyStatus {
+    /** الصنف لا يتتبع تواريخ الصلاحية (trackExpiry = false) ولا توجد له سجلات دفعات. */
+    NOT_TRACKED,
+    /** الصنف لا يتتبع تواريخ الصلاحية (trackExpiry = false) لكن توجد له سجلات غير متوقعة في product_batches. */
+    UNEXPECTED_BATCH_DATA,
+    /** مجموع كميات جميع الدفعات يطابق stock_balances.qty_on_hand بدقة دون مخالفات دقة أو قيم سالبة. */
+    MATCH,
+    /** يوجد فرق عددي بين مجموع كميات الدفعات ورصيد stock_balances.qty_on_hand. */
+    MISMATCH,
+    /** نقص بيانات: رصيد دفتري موجب دون دفعات مسجّلة، أو دفعات موجبة دون صف stock_balances. */
+    MISSING_DATA,
+    /** وجود كمية سالبة (< 0) في إحدى الدفعات أو في رصيد stock_balances.qty_on_hand. */
+    NEGATIVE_QUANTITY,
+    /** فساد دقة عشرية يتجاوز 4 خانات عشرية في إحدى الدفعات أو في رصيد stock_balances.qty_on_hand. */
+    INVALID_PRECISION
+}
+
+/**
+ * تقرير تشخيصي قرائي فقط يقارن stock_balances.qty_on_hand مع مجاميع product_batches
+ * باستخدام BigDecimal الدقيق دون تقريب أو تعديل أي بيانات.
+ */
+data class ProductBatchConsistencyReport(
+    val storeId: String,
+    val warehouseId: String,
+    val productId: String,
+    val todayEpochDay: Long,
+    val trackExpiry: Boolean,
+    val isBalanceRowPresent: Boolean,
+    val stockBalanceQtyOnHand: BigDecimal,
+    val totalBatchesQty: BigDecimal,
+    val nonExpiredBatchesQty: BigDecimal,
+    val expiredBatchesQty: BigDecimal,
+    val difference: BigDecimal,
+    val batchCount: Int,
+    val nonExpiredBatchCount: Int,
+    val expiredBatchCount: Int,
+    val invalidPrecisionBatchIds: List<String>,
+    val negativeBatchIds: List<String>,
+    val status: BatchConsistencyStatus,
+    val discrepancyNotes: List<String>
+)

@@ -1,9 +1,7 @@
 package com.example.ui.screens.modules
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,205 +17,38 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.example.core.money.Money
 import com.example.core.util.ArabicFormatters
-import com.example.domain.model.AppSettings
 import com.example.domain.model.Currency
 import com.example.domain.model.Store
 import com.example.domain.model.UserAccount
-import com.example.ui.components.BadgeTone
 import com.example.ui.components.ErpDataTable
 import com.example.ui.components.ErpEmptyState
 import com.example.ui.components.ErpKpiCard
 import com.example.ui.components.ErpOutlinedButton
 import com.example.ui.components.ErpPageHeader
 import com.example.ui.components.ErpSectionCard
-import com.example.ui.components.ErpStatusBadge
 import com.example.ui.components.ErpTableColumn
-import com.example.ui.components.ErpTextField
-import com.example.ui.theme.ErpBorders
 import com.example.ui.theme.ErpSizes
 import com.example.ui.theme.ErpSpacing
-import com.example.ui.theme.ErpTextStyles
 import com.example.ui.theme.ErpTheme
-
-/**
- * شاشة نقطة البيع (الكاشير):
- * مصممة لسرعة العمل اليومي مع تخطيط عمودين على التابلت وعمود واحد على الهاتف،
- * وتعرض القيم الحقيقية فقط (0.00 ونسبة الضريبة والعملة من قاعدة البيانات) دون أي منتجات وهمية.
- */
-@Composable
-fun PosScreen(
-    store: Store?,
-    activeUser: UserAccount?,
-    onOpenSettings: () -> Unit,
-    onOpenInventory: () -> Unit
-) {
-    var barcodeOrSearch by remember { mutableStateOf("") }
-    val currency = store?.currency ?: Currency.SAR
-    val zeroMoney = ArabicFormatters.formatMoneyWithCurrency(Money.ZERO, currency)
-    val taxRate = store?.defaultTaxRatePercent?.toPlainString() ?: "0.00"
-
-    ModuleScreenContainer(testTag = "pos_screen") {
-        ErpPageHeader(
-            title = "نقطة البيع (الكاشير)",
-            subtitle = "الكاشير النشط: ${activeUser?.fullName ?: "-"} • العملة: ${currency.arabicName}",
-            badge = {
-                ErpStatusBadge(text = "ضريبة $taxRate%", tone = BadgeTone.INFO)
-            }
-        )
-
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val isWide = maxWidth >= 680.dp
-            if (isWide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ErpSpacing.md)
-                ) {
-                    PosCatalogPane(
-                        searchQuery = barcodeOrSearch,
-                        onSearchChange = { barcodeOrSearch = it },
-                        onOpenInventory = onOpenInventory,
-                        modifier = Modifier.weight(1.35f)
-                    )
-                    PosInvoiceSummaryPane(
-                        zeroMoney = zeroMoney,
-                        taxRate = taxRate,
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(ErpSpacing.md)) {
-                    PosCatalogPane(
-                        searchQuery = barcodeOrSearch,
-                        onSearchChange = { barcodeOrSearch = it },
-                        onOpenInventory = onOpenInventory,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    PosInvoiceSummaryPane(
-                        zeroMoney = zeroMoney,
-                        taxRate = taxRate,
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PosCatalogPane(
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    onOpenInventory: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    ErpSectionCard(
-        title = "البحث السريع والباركود",
-        subtitle = "ابحث باسم الصنف أو امسح الباركود لإضافته للفاتورة",
-        icon = Icons.Rounded.QrCodeScanner,
-        modifier = modifier
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(ErpSpacing.sm)) {
-            ErpTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                label = "بحث سريع بالاسم أو الباركود",
-                leadingIcon = Icons.Rounded.Search,
-                testTag = "pos_search_input"
-            )
-            val trimmedQuery = searchQuery.trim()
-            ErpEmptyState(
-                icon = Icons.Rounded.PointOfSale,
-                title = if (trimmedQuery.isEmpty()) {
-                    "لا توجد أصناف مسجلة للبيع بعد"
-                } else {
-                    "لا توجد نتائج مطابقة لـ \"$trimmedQuery\""
-                },
-                subtitle = "ستظهر الأصناف الجاهزة للبيع هنا فور تفعيل إدارة الأصناف والمخزون وإضافة بضاعة المتجر.",
-                actionButton = {
-                    ErpOutlinedButton(
-                        text = "استعراض شاشة المخزون",
-                        icon = Icons.Rounded.Inventory2,
-                        onClick = onOpenInventory
-                    )
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun PosInvoiceSummaryPane(
-    zeroMoney: String,
-    taxRate: String,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    ErpSectionCard(
-        title = "ملخص الفاتورة الحالية",
-        subtitle = "حساب تلقائي دقيق عبر BigDecimal",
-        icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-        modifier = modifier
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(ErpSpacing.sm)) {
-            SummaryAmountRow("عدد الأصناف", "0")
-            SummaryAmountRow("المجموع الفرعي", zeroMoney)
-            SummaryAmountRow("الضريبة ($taxRate%)", zeroMoney)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "الإجمالي المستحق",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = zeroMoney,
-                    style = ErpTextStyles.moneyLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(ErpSpacing.xxs))
-            ErpOutlinedButton(
-                text = "ضبط تذييل الفاتورة والضريبة",
-                icon = Icons.Rounded.Settings,
-                onClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
 
 @Composable
 fun SalesScreen(
@@ -329,80 +160,6 @@ fun PurchasesScreen(
     }
 }
 
-@Composable
-fun InventoryScreen(
-    store: Store?,
-    settings: AppSettings?,
-    onOpenSettings: () -> Unit
-) {
-    var search by remember { mutableStateOf("") }
-    val currency = store?.currency ?: Currency.SAR
-    val zeroMoney = ArabicFormatters.formatMoneyWithCurrency(Money.ZERO, currency)
-    val lowStockLimit = settings?.lowStockAlertThreshold ?: 5
-
-    ModuleScreenContainer(testTag = "inventory_screen") {
-        ErpPageHeader(
-            title = "الأصناف والمخزون",
-            subtitle = "إدارة المنتجات، الوحدات، الجرد، وحدود التنبيه",
-            badge = {
-                ErpStatusBadge(text = "حد التنبيه: $lowStockLimit", tone = BadgeTone.INFO)
-            }
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ErpSpacing.sm)
-        ) {
-            ErpKpiCard(
-                label = "إجمالي الأصناف",
-                value = "0",
-                helperText = "نقص مخزون: 0 صنف",
-                icon = Icons.Rounded.Inventory2,
-                modifier = Modifier.weight(1f)
-            )
-            ErpKpiCard(
-                label = "قيمة المخزون بالتكلفة",
-                value = zeroMoney,
-                helperText = "عملة التقييم: ${currency.code}",
-                icon = Icons.Rounded.AccountBalanceWallet,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        ErpTextField(
-            value = search,
-            onValueChange = { search = it },
-            label = "بحث في الأصناف بالاسم أو الباركود",
-            leadingIcon = Icons.Rounded.Search,
-            testTag = "inventory_search_input"
-        )
-        ErpSectionCard(
-            title = "دليل الأصناف والكميات",
-            icon = Icons.Rounded.Inventory2
-        ) {
-            ErpDataTable<Unit>(
-                columns = listOf(
-                    ErpTableColumn("الصنف", 1.5f) { "" },
-                    ErpTableColumn("الوحدة", 0.8f) { "" },
-                    ErpTableColumn("السعر", 1.0f, isNumeric = true, align = TextAlign.End) { "" },
-                    ErpTableColumn("المتوفر", 0.8f, isNumeric = true, align = TextAlign.End) { "" }
-                ),
-                rows = emptyList(),
-                emptyTitle = if (search.trim().isEmpty()) {
-                    "المخزون فارغ حالياً"
-                } else {
-                    "لا توجد أصناف مطابقة لـ \"${search.trim()}\""
-                },
-                emptySubtitle = "لم تُضف أصناف بعد. سيتم تفعيل إضافة الأصناف وحركات الجرد في المرحلة الثانية، ويمكنك الآن ضبط حد تنبيه النقص من الإعدادات.",
-                emptyAction = {
-                    ErpOutlinedButton(
-                        text = "ضبط حد تنبيه المخزون ($lowStockLimit)",
-                        icon = Icons.Rounded.Settings,
-                        onClick = onOpenSettings
-                    )
-                }
-            )
-        }
-    }
-}
 
 @Composable
 fun CashBoxScreen(
@@ -646,35 +403,6 @@ private fun ModuleScreenContainer(
         ) {
             content()
             Spacer(modifier = Modifier.height(ErpSpacing.sm))
-        }
-    }
-}
-
-@Composable
-private fun SummaryAmountRow(label: String, value: String) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(ErpBorders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = ErpSpacing.sm, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = ErpTextStyles.moneySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

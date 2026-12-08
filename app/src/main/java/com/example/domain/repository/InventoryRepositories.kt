@@ -1,6 +1,7 @@
 package com.example.domain.repository
 
 import com.example.core.result.AppResult
+import com.example.domain.inventory.FefoAllocator
 import com.example.domain.model.LedgerReconciliationReport
 import com.example.domain.model.OperationalStockBalance
 import com.example.domain.model.OperationalStockMovement
@@ -10,6 +11,7 @@ import com.example.domain.model.PostedStockMovementResult
 import com.example.domain.model.Product
 import com.example.domain.model.ProductBarcode
 import com.example.domain.model.ProductBatch
+import com.example.domain.model.ProductBatchConsistencyReport
 import com.example.domain.model.ProductCategory
 import com.example.domain.model.ProductUnitConversion
 import com.example.domain.model.RoleFilteredProductValuation
@@ -157,6 +159,57 @@ interface InventoryRepository {
     ): Flow<List<OperationalStockMovement>>
 
     fun observeBatchesForProduct(storeId: String, warehouseId: String, productId: String): Flow<List<ProductBatch>>
+
+    /**
+     * استعلامات دفعات الصلاحية القرائية وفق ترتيب FEFO الحتمي وجسر التخصيص (Phase 7.2-U3).
+     * جميعها محمية بـ [DatabaseHolder] وصلاحيات المستخدم وعزل المتجر والمستودع والصنف.
+     */
+    suspend fun getAllBatchesForProductFefo(
+        actor: UserAccount,
+        storeId: String,
+        warehouseId: String,
+        productId: String
+    ): AppResult<List<ProductBatch>>
+
+    suspend fun getValidBatchesForProductFefo(
+        actor: UserAccount,
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        todayEpochDay: Long
+    ): AppResult<List<ProductBatch>>
+
+    suspend fun getExpiredBatchesForProduct(
+        actor: UserAccount,
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        todayEpochDay: Long
+    ): AppResult<List<ProductBatch>>
+
+    /**
+     * يبني خطة تخصيص قرائية عبر [FefoAllocator] بعد جلب جميع دفعات النطاق (بما فيها المنتهية والصفرية)
+     * دون أي تقريب أو ترحيل مخزني، ويُعيد نتيجة [FefoAllocator.Result] التفصيلية داخل [AppResult].
+     */
+    suspend fun planFefoAllocation(
+        actor: UserAccount,
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        requestedQty: BigDecimal,
+        todayEpochDay: Long
+    ): AppResult<FefoAllocator.Result>
+
+    /**
+     * فحص تشخيصي قرائي فقط لاتساق مجموع كميات الدفعات مع stock_balances.qty_on_hand دون أي تعديل.
+     */
+    suspend fun checkProductBatchConsistency(
+        actor: UserAccount,
+        storeId: String,
+        warehouseId: String,
+        productId: String,
+        todayEpochDay: Long
+    ): AppResult<ProductBatchConsistencyReport>
 
     /**
      * استعلام محمي بالصلاحيات: يمنع الكاشير وأمين المخزن والمشاهد منعاً تاماً من رؤية تكلفة الشراء أو WAC أو الربح أو الهامش.

@@ -10,6 +10,7 @@ import com.example.data.local.entity.StockMovementEntity
 import com.example.data.local.entity.StockMovementLineEntity
 import com.example.data.local.entity.UnitOfMeasureEntity
 import com.example.data.local.entity.WarehouseEntity
+import com.example.domain.inventory.FefoAllocator
 import com.example.domain.model.OperationalStockBalance
 import com.example.domain.model.OperationalStockMovement
 import com.example.domain.model.OperationalStockMovementLine
@@ -267,4 +268,24 @@ fun ProductBatchEntity.toDomain(): ProductBatch = ProductBatch(
     qtyRemaining = qtyRemaining,
     createdAt = createdAt,
     updatedAt = updatedAt
+)
+
+/**
+ * تحويل مباشر بدون أي تقريب أو تغيير في [qtyRemaining] لضمان تنفيذ فحوص الدقة داخل [FefoAllocator].
+ */
+fun ProductBatchEntity.toFefoCandidate(): FefoAllocator.Candidate = FefoAllocator.Candidate(
+    batchId = batchId,
+    batchNumber = batchNumber,
+    expiryDateEpochDay = expiryDateEpochDay,
+    qtyRemaining = qtyRemaining
+)
+
+/**
+ * تحويل مباشر بدون أي تقريب أو تغيير في [qtyRemaining] لضمان تنفيذ فحوص الدقة داخل [FefoAllocator].
+ */
+fun ProductBatch.toFefoCandidate(): FefoAllocator.Candidate = FefoAllocator.Candidate(
+    batchId = batchId,
+    batchNumber = batchNumber,
+    expiryDateEpochDay = expiryDateEpochDay,
+    qtyRemaining = qtyRemaining
 )

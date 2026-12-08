@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
@@ -25,7 +28,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,6 +83,8 @@ fun BackupScreen(
     var inspectedRecord by remember { mutableStateOf<BackupMetadata?>(null) }
     var pendingRestoreJson by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingLocalRestoreFile by remember { mutableStateOf<String?>(null) }
+    var emergencyOwnerPin by remember { mutableStateOf("") }
+    var reenrollOwnerPin by remember { mutableStateOf("") }
 
     // تصدير نسخة احتياطية عبر Android SAF دون الحاجة لأي صلاحيات تخزين على خيط IO
     val createDocumentLauncher = rememberLauncherForActivityResult(
@@ -142,7 +152,71 @@ fun BackupScreen(
                 subtitle = stringResource(id = R.string.backup_subtitle)
             )
 
-            if (!state.isLoading && !state.canManageBackup) {
+            if (state.isRecoveryUnverified) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("backup_recovery_unverified_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(ErpSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = "تحذير حرج لتعافي قاعدة البيانات",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = "تنبيه حرج: تعذّر التحقق من تعافي قاعدة البيانات",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                        Text(
+                            text = "تم إيقاف جميع عمليات القراءة والكتابة الاعتيادية تلقائياً (CRITICAL_RECOVERY_UNVERIFIED) لحماية البيانات المالية والمخزنية. أدخل رمز PIN للمالك لاستعادة ملف التراجع المحفوظ أو استيراد نسخة احتياطية موثقة.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = emergencyOwnerPin,
+                            onValueChange = { emergencyOwnerPin = it },
+                            label = { Text("رمز PIN للمالك (تفويض استعادة الطوارئ)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("emergency_owner_pin_input")
+                        )
+                        if (state.hasPreservedRollback) {
+                            ErpPrimaryButton(
+                                text = "استعادة ملف التراجع الأصلي المحفوظ (بتفويض المالك)",
+                                icon = Icons.Rounded.History,
+                                enabled = !state.isBusy && emergencyOwnerPin.isNotBlank(),
+                                isLoading = state.isBusy,
+                                onClick = {
+                                    val pin = emergencyOwnerPin
+                                    emergencyOwnerPin = ""
+                                    viewModel.emergencyRestoreFromRollback(pin)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "emergency_restore_rollback_button"
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!state.isLoading && !state.canManageBackup && !state.isRecoveryUnverified) {
                 ErpSectionCard(title = "صلاحية مقيدة", icon = Icons.Rounded.Lock) {
                     ErpEmptyState(
                         icon = Icons.Rounded.Lock,
@@ -153,6 +227,70 @@ fun BackupScreen(
                 return@Column
             }
 
+            // المسار (A): بطاقة إعادة تأسيس مفتاح استعادة المالك — تظهر للمالك فقط عندما تكون القاعدة READY وسليمة
+            // ومخزن التحقق الخارجي مفقوداً أو بحاجة إعادة تأسيس (ممنوع ظهورها في وضع الطوارئ Path B).
+            if (state.needsKeystoreReenrollment) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("path_a_reenrollment_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(ErpSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "إعادة تأسيس مفتاح الاستعادة",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = "إعادة تأسيس مفتاح استعادة المالك (Keystore Re-enrollment)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            text = "مخزن تفويض استعادة الطوارئ الخارجي غير متاح أو يحتاج إعادة تأسيس بعد تغيّر أمان الجهاز. أدخل رمز PIN للمالك لإعادة بناء مفتاح الحماية وتوثيق العملية في سجل التدقيق.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = reenrollOwnerPin,
+                            onValueChange = { reenrollOwnerPin = it },
+                            label = { Text("رمز PIN للمالك لتأكيد إعادة التأسيس") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("path_a_owner_pin_input")
+                        )
+                        ErpPrimaryButton(
+                            text = "إعادة تأسيس مفتاح الاستعادة الآن",
+                            icon = Icons.Rounded.VerifiedUser,
+                            enabled = !state.isBusy && reenrollOwnerPin.isNotBlank(),
+                            isLoading = state.isBusy,
+                            onClick = {
+                                val pin = reenrollOwnerPin
+                                reenrollOwnerPin = ""
+                                viewModel.reinitializeOwnerRecoveryStore(pin)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "path_a_reenroll_button"
+                        )
+                    }
+                }
+            }
+
             // بطاقة معلومات المحرك الاحتياطي والإجراءات الحقيقية
             ErpSectionCard(
                 title = "محرك الحماية المحلية (Offline Backup Engine)",
@@ -160,9 +298,9 @@ fun BackupScreen(
                 icon = Icons.Rounded.Backup,
                 headerAction = {
                     ErpStatusBadge(
-                        text = "بدون فقدان بيانات",
-                        tone = BadgeTone.SUCCESS,
-                        icon = Icons.Rounded.VerifiedUser
+                        text = if (state.isRecoveryUnverified) "مقفول للأمان" else "بدون فقدان بيانات",
+                        tone = if (state.isRecoveryUnverified) BadgeTone.ERROR else BadgeTone.SUCCESS,
+                        icon = if (state.isRecoveryUnverified) Icons.Rounded.ErrorOutline else Icons.Rounded.VerifiedUser
                     )
                 }
             ) {
@@ -170,6 +308,7 @@ fun BackupScreen(
                     ErpPrimaryButton(
                         text = stringResource(id = R.string.backup_create_local),
                         icon = Icons.Rounded.Save,
+                        enabled = !state.isBusy && !state.isRecoveryUnverified && state.canManageBackup,
                         isLoading = state.isBusy,
                         onClick = viewModel::createLocalSnapshot,
                         modifier = Modifier.fillMaxWidth(),
@@ -183,7 +322,7 @@ fun BackupScreen(
                         ErpSecondaryButton(
                             text = stringResource(id = R.string.backup_export_saf),
                             icon = Icons.Rounded.FileUpload,
-                            enabled = !state.isBusy,
+                            enabled = !state.isBusy && !state.isRecoveryUnverified && state.canManageBackup,
                             onClick = {
                                 viewModel.prepareExternalExport { suggestedName ->
                                     createDocumentLauncher.launch(suggestedName)
@@ -195,7 +334,7 @@ fun BackupScreen(
                         ErpOutlinedButton(
                             text = stringResource(id = R.string.backup_restore_saf),
                             icon = Icons.Rounded.FileDownload,
-                            enabled = !state.isBusy,
+                            enabled = !state.isBusy && (state.canManageBackup || state.isRecoveryUnverified),
                             onClick = {
                                 openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
@@ -312,8 +451,10 @@ fun BackupScreen(
             confirmText = "نعم، استعادة الآن",
             isDestructive = true,
             onConfirm = {
+                val pin = emergencyOwnerPin
+                emergencyOwnerPin = ""
                 pendingRestoreJson = null
-                viewModel.restoreFromJsonContent(json, fileName)
+                viewModel.restoreFromJsonContent(json, fileName, pin)
             },
             onDismiss = { pendingRestoreJson = null }
         )
