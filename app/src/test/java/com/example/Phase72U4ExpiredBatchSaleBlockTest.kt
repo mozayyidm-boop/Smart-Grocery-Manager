@@ -1014,8 +1014,39 @@ class Phase72U4ExpiredBatchSaleBlockTest {
 
             // دفعة منتهية قبل 5 أيام (today - 5)
             postInboundBatch(container, owner, storeId, wh.warehouseId, tracked, "10", "100.00", "LOT-BD", today - 5, "IN-BD", todayTs)
-            // صنف غير متتبع لكن له دفعة مسجلة صراحةً وتاريخها منتهٍ
-            postInboundBatch(container, owner, storeId, wh.warehouseId, nonTracked, "10", "50.00", "LOT-NT-EXP", today - 2, "IN-NT-EXP", todayTs)
+            // C2 (الحل B): رفض إدخال بيانات دفعة/صلاحية لصنف غير متتبع في الشراء مع عدم وجود أي أثر جانبي
+            val nonTrackedIllegalInbound = container.inventoryRepository.postStockMovement(
+                actor = owner,
+                request = PostStockMovementRequest(
+                    storeId = storeId,
+                    warehouseId = wh.warehouseId,
+                    movementType = StockMovementType.PURCHASE_IN,
+                    referenceType = "PUR",
+                    referenceId = "REF-IN-NT-EXP",
+                    idempotencyKey = "IN-NT-EXP",
+                    movementTimestamp = todayTs,
+                    lines = listOf(
+                        StockMovementLineInput(
+                            productId = nonTracked.productId,
+                            inputUnitId = nonTracked.baseUnitId,
+                            inputQty = BigDecimal("10"),
+                            inputUnitCostInSourceCurrency = BigDecimal("50.00"),
+                            batchNumber = "LOT-NT-EXP",
+                            expiryDateEpochDay = today - 2
+                        )
+                    )
+                )
+            )
+            assertTrue("Batch/expiry data on non-tracked PURCHASE_IN must be rejected by C2", nonTrackedIllegalInbound is AppResult.Error)
+            val ntInboundErr = nonTrackedIllegalInbound as AppResult.Error
+            assertEquals(AppErrorCode.VALIDATION_ERROR, ntInboundErr.code)
+            assertTrue("Expected C2 non-tracked guard message, got: ${ntInboundErr.message}", ntInboundErr.message.contains("لا يتتبع تواريخ الصلاحية"))
+            assertNull(db.stockLedgerDao().getBalance(storeId, wh.warehouseId, nonTracked.productId))
+            assertEquals(0, db.stockLedgerDao().countLedgerLinesForProduct(storeId, wh.warehouseId, nonTracked.productId))
+            assertTrue(container.inventoryRepository.observeBatchesForProduct(storeId, wh.warehouseId, nonTracked.productId).first().isEmpty())
+
+            // تهيئة رصيد الصنف غير المتتبع بشكل نظامي بدون رقم دفعة أو تاريخ صلاحية
+            postInboundBatch(container, owner, storeId, wh.warehouseId, nonTracked, "10", "50.00", null, null, "IN-NT-CLEAN", todayTs)
 
             // 1. محاولة تجاوز المنع بتمرير movementTimestamp قديم (today - 30 < today - 5)
             val backdatedSale = container.inventoryRepository.postStockMovement(
@@ -1055,7 +1086,8 @@ class Phase72U4ExpiredBatchSaleBlockTest {
             assertTrue("Forged future expiry date must be rejected", forgedDateSale is AppResult.Error)
             assertEquals(AppErrorCode.INSUFFICIENT_STOCK, (forgedDateSale as AppResult.Error).code)
 
-            // 3. تمرير دفعة منتهية صراحةً لصنف غير متتبع يُرفض استناداً إلى سجل الدفعة الفعلي
+            // 3. C2 (الحل B): تمرير دفعة + تاريخ صلاحية لصنف غير متتبع في البيع يُرفض مبكراً بـ VALIDATION_ERROR بلا آثار جانبية
+            val movementsBeforeNtChecks = db.stockLedgerDao().countMovementsForStore(storeId)
             val nonTrackedExplicitExpired = container.inventoryRepository.postStockMovement(
                 actor = owner,
                 request = PostStockMovementRequest(
@@ -1071,8 +1103,12 @@ class Phase72U4ExpiredBatchSaleBlockTest {
                     )
                 )
             )
-            assertTrue("Explicit expired batch on non-tracked product must be rejected", nonTrackedExplicitExpired is AppResult.Error)
-            assertEquals(AppErrorCode.VALIDATION_ERROR, (nonTrackedExplicitExpired as AppResult.Error).code)
+            assertTrue("Explicit batch/expiry on non-tracked product must be rejected by C2", nonTrackedExplicitExpired is AppResult.Error)
+            val ntExpErr = nonTrackedExplicitExpired as AppResult.Error
+            assertEquals(AppErrorCode.VALIDATION_ERROR, ntExpErr.code)
+            assertTrue("Expected C2 non-tracked guard message, got: ${ntExpErr.message}", ntExpErr.message.contains("لا يتتبع تواريخ الصلاحية"))
+            assertEquals(movementsBeforeNtChecks, db.stockLedgerDao().countMovementsForStore(storeId))
+            assertEquals(1, db.stockLedgerDao().countLedgerLinesForProduct(storeId, wh.warehouseId, nonTracked.productId))
 
             // 4. الصنف المتتبع (trackExpiry=true) يستمر في اشتراط رقم الدفعة وتاريخ الصلاحية معاً
             val trackedMissingExpiry = container.inventoryRepository.postStockMovement(
@@ -1111,7 +1147,7 @@ class Phase72U4ExpiredBatchSaleBlockTest {
             assertTrue(trackedMissingBatchNo is AppResult.Error)
             assertEquals(AppErrorCode.VALIDATION_ERROR, (trackedMissingBatchNo as AppResult.Error).code)
 
-            // 5. الصنف غير المتتبع (trackExpiry=false) يحافظ على سلوكه السابق قبل U4 عند إرسال بيانات دفعة جزئية
+            // 5. C2 (الحل B): الصنف غير المتتبع (trackExpiry=false) يرفض أيضاً بيانات الدفعة الجزئية (رقم دفعة فقط أو تاريخ صلاحية فقط) بلا أي أثر جانبي
             val nonTrackedBatchOnly = container.inventoryRepository.postStockMovement(
                 actor = owner,
                 request = PostStockMovementRequest(
@@ -1127,10 +1163,10 @@ class Phase72U4ExpiredBatchSaleBlockTest {
                     )
                 )
             )
-            assertTrue("Non-tracked partial batchNumber-only must preserve pre-U4 compatibility: $nonTrackedBatchOnly", nonTrackedBatchOnly is AppResult.Success)
-            val batchOnlyLine = (nonTrackedBatchOnly as AppResult.Success).data.lines.first()
-            assertEquals("NOTE-ONLY", batchOnlyLine.batchNumber)
-            assertNull(batchOnlyLine.expiryDateEpochDay)
+            assertTrue("Non-tracked batchNumber-only must be rejected by C2: $nonTrackedBatchOnly", nonTrackedBatchOnly is AppResult.Error)
+            val ntBatchOnlyErr = nonTrackedBatchOnly as AppResult.Error
+            assertEquals(AppErrorCode.VALIDATION_ERROR, ntBatchOnlyErr.code)
+            assertTrue("Expected C2 non-tracked guard message, got: ${ntBatchOnlyErr.message}", ntBatchOnlyErr.message.contains("لا يتتبع تواريخ الصلاحية"))
 
             val nonTrackedExpiryOnly = container.inventoryRepository.postStockMovement(
                 actor = owner,
@@ -1147,15 +1183,43 @@ class Phase72U4ExpiredBatchSaleBlockTest {
                     )
                 )
             )
-            assertTrue("Non-tracked partial expiry-only must preserve pre-U4 compatibility: $nonTrackedExpiryOnly", nonTrackedExpiryOnly is AppResult.Success)
-            val expOnlyLine = (nonTrackedExpiryOnly as AppResult.Success).data.lines.first()
-            assertNull(expOnlyLine.batchNumber)
-            assertEquals(today + 10, expOnlyLine.expiryDateEpochDay)
+            assertTrue("Non-tracked expiry-only must be rejected by C2: $nonTrackedExpiryOnly", nonTrackedExpiryOnly is AppResult.Error)
+            val ntExpiryOnlyErr = nonTrackedExpiryOnly as AppResult.Error
+            assertEquals(AppErrorCode.VALIDATION_ERROR, ntExpiryOnlyErr.code)
+            assertTrue("Expected C2 non-tracked guard message, got: ${ntExpiryOnlyErr.message}", ntExpiryOnlyErr.message.contains("لا يتتبع تواريخ الصلاحية"))
 
-            // التأكد أن سجلات product_batches للصنف غير المتتبع لم تُمس عند التمرير الجزئي (تماماً كما قبل U4)
+            // التحقق من انعدام الآثار الجانبية بعد جميع المحاولات المرفوضة
+            assertEquals(movementsBeforeNtChecks, db.stockLedgerDao().countMovementsForStore(storeId))
+            assertEquals(1, db.stockLedgerDao().countLedgerLinesForProduct(storeId, wh.warehouseId, nonTracked.productId))
+            val ntBalBeforeValidSale = (container.inventoryRepository.getStockBalance(owner, storeId, wh.warehouseId, nonTracked.productId) as AppResult.Success).data!!
+            assertEquals("10.0000", ntBalBeforeValidSale.qtyOnHand.toPlainString())
+            assertEquals("500.00", ntBalBeforeValidSale.totalCostValue.toPlainString())
+            assertEquals("50.000000", ntBalBeforeValidSale.avgUnitCost.toPlainString())
+            assertTrue(container.inventoryRepository.observeBatchesForProduct(storeId, wh.warehouseId, nonTracked.productId).first().isEmpty())
+
+            // البيع النظامي للصنف غير المتتبع (بدون رقم دفعة ولا تاريخ صلاحية) ينجح ويحدث الرصيد دون المساس بـ product_batches
+            val nonTrackedCleanSale = container.inventoryRepository.postStockMovement(
+                actor = owner,
+                request = PostStockMovementRequest(
+                    storeId = storeId,
+                    warehouseId = wh.warehouseId,
+                    movementType = StockMovementType.SALE_OUT,
+                    referenceType = "INV",
+                    referenceId = "INV-NT-CLEAN-SALE",
+                    idempotencyKey = "IDEM-NT-CLEAN-SALE",
+                    movementTimestamp = todayTs,
+                    lines = listOf(
+                        StockMovementLineInput(nonTracked.productId, nonTracked.baseUnitId, BigDecimal("2"), batchNumber = null, expiryDateEpochDay = null)
+                    )
+                )
+            )
+            assertTrue("Clean SALE_OUT on non-tracked product must succeed: $nonTrackedCleanSale", nonTrackedCleanSale is AppResult.Success)
+            val cleanSaleLine = (nonTrackedCleanSale as AppResult.Success).data.lines.first()
+            assertNull(cleanSaleLine.batchNumber)
+            assertNull(cleanSaleLine.expiryDateEpochDay)
+
             val ntBatchesAfter = container.inventoryRepository.observeBatchesForProduct(storeId, wh.warehouseId, nonTracked.productId).first()
-            assertEquals(1, ntBatchesAfter.size)
-            assertEquals("10.0000", ntBatchesAfter.first().qtyRemaining.toPlainString())
+            assertTrue("Non-tracked product must have zero rows in product_batches", ntBatchesAfter.isEmpty())
             val ntBalAfter = (container.inventoryRepository.getStockBalance(owner, storeId, wh.warehouseId, nonTracked.productId) as AppResult.Success).data!!
             assertEquals("8.0000", ntBalAfter.qtyOnHand.toPlainString())
         } finally {

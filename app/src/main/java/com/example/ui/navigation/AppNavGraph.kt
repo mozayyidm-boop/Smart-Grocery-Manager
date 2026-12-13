@@ -87,6 +87,8 @@ import com.example.ui.screens.audit.AuditLogScreen
 import com.example.ui.screens.audit.AuditLogViewModel
 import com.example.ui.screens.backup.BackupScreen
 import com.example.ui.screens.backup.BackupViewModel
+import com.example.ui.screens.catalog.CatalogScreen
+import com.example.ui.screens.catalog.CatalogViewModel
 import com.example.ui.screens.dashboard.DashboardScreen
 import com.example.ui.screens.dashboard.DashboardViewModel
 import com.example.ui.screens.inventory.InventoryScreen
@@ -568,7 +570,29 @@ private fun SmartGroceryNormalAppRoot(
                                 )
                                 InventoryScreen(
                                     viewModel = vm,
-                                    onOpenSettings = { navigateToSection(AppRoute.SETTINGS) }
+                                    onOpenSettings = { navigateToSection(AppRoute.SETTINGS) },
+                                    onOpenCatalog = {
+                                        navController.navigate(AppRoute.CATALOG) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                )
+                            }
+
+                            composable(AppRoute.CATALOG) {
+                                val vm: CatalogViewModel = viewModel(
+                                    factory = simpleFactory {
+                                        CatalogViewModel(
+                                            storeRepository = container.storeRepository,
+                                            userRepository = container.userRepository,
+                                            manageCatalogUseCase = container.manageCatalogUseCase,
+                                            feedbackManager = container.feedbackManager
+                                        )
+                                    }
+                                )
+                                CatalogScreen(
+                                    viewModel = vm,
+                                    onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 

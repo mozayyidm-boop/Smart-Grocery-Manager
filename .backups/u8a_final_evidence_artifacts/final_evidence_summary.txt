@@ -1,0 +1,52 @@
+=== JUNIT_XML_23_CLASSES ===
+  com.example.ExampleRobolectricTest | xml=TEST-com.example.ExampleRobolectricTest.xml | src_atTest=1 | tests=1 passed=1 fail=0 err=0 skip=0 | time=10.803s | sha256=267f8770c6e9e381049a4a7e18287cc6765796b3b135dcadb680783eb9097e7f
+  com.example.ExampleUnitTest | xml=TEST-com.example.ExampleUnitTest.xml | src_atTest=1 | tests=1 passed=1 fail=0 err=0 skip=0 | time=0.001s | sha256=4624878b3ae472bae5080d1efc62444658039d6a5a3ae0c9bc14eb8f6967579e
+  com.example.FefoAllocatorTest | xml=TEST-com.example.FefoAllocatorTest.xml | src_atTest=45 | tests=45 passed=45 fail=0 err=0 skip=0 | time=0.035s | sha256=97f3cf5d828c508d5909cad56a2e6ca92511b718e3c185e66ae6628f41a5a8d8
+  com.example.FileBackedAtomicRestoreSafetyTest | xml=TEST-com.example.FileBackedAtomicRestoreSafetyTest.xml | src_atTest=10 | tests=10 passed=10 fail=0 err=0 skip=0 | time=22.164s | sha256=cd9e6d30717923a686b072fffa85d4f08686a29a1e831b8a33e458707107b965
+  com.example.Phase1AuditVerificationTest | xml=TEST-com.example.Phase1AuditVerificationTest.xml | src_atTest=6 | tests=6 passed=6 fail=0 err=0 skip=0 | time=15.772s | sha256=b1b728e495bb4ed18b0537c138168450654ba413b220f9d095049ba1a5c94633
+  com.example.Phase71C8R1RemediationTest | xml=TEST-com.example.Phase71C8R1RemediationTest.xml | src_atTest=10 | tests=10 passed=10 fail=0 err=0 skip=0 | time=41.626s | sha256=16c6ca759dacb759ff340406447c1fd8a4b3af90b74821a623340098170a7da3
+  com.example.Phase71C8R2SecurityRemediationTest | xml=TEST-com.example.Phase71C8R2SecurityRemediationTest.xml | src_atTest=19 | tests=19 passed=19 fail=0 err=0 skip=0 | time=51.812s | sha256=4fa439deccd8b6ced8239230b5dd93f6e7da9054d372c69b7c0c7dc14116c247
+  com.example.Phase71CSecurityAndBackupTest | xml=TEST-com.example.Phase71CSecurityAndBackupTest.xml | src_atTest=8 | tests=8 passed=8 fail=0 err=0 skip=0 | time=15.339s | sha256=5de4bf341ce71f543af48e98cfe6a68f926d69dc5379602a575628029a868e1b
+  com.example.Phase71InventoryFoundationTest | xml=TEST-com.example.Phase71InventoryFoundationTest.xml | src_atTest=7 | tests=7 passed=7 fail=0 err=0 skip=0 | time=4.578s | sha256=6d91cb4234d96f15f2a2f75b86c4e54d7d4f5925423ae8778261ba06e4473604
+  com.example.Phase72U3FefoBatchQueryTest | xml=TEST-com.example.Phase72U3FefoBatchQueryTest.xml | src_atTest=20 | tests=20 passed=20 fail=0 err=0 skip=0 | time=17.253s | sha256=a0433ffec6e4a8c69ce4165e2b8652108d5839b4bc9ee627a785dbad842c6964
+  com.example.Phase72U4ExpiredBatchSaleBlockTest | xml=TEST-com.example.Phase72U4ExpiredBatchSaleBlockTest.xml | src_atTest=14 | tests=14 passed=14 fail=0 err=0 skip=0 | time=13.4s | sha256=2c63f0f58240af0158df7bbbb66f4404e804112585c43688180be587ca275978
+  com.example.Phase72U6PosAndInventoryComposeUiTest | xml=TEST-com.example.Phase72U6PosAndInventoryComposeUiTest.xml | src_atTest=4 | tests=4 passed=4 fail=0 err=0 skip=0 | time=3.991s | sha256=8adac8d6bedde9241800d53a65342259fcbe44c5a88fcf3ef89d3af4a317f574
+  com.example.Phase72U6PosAndInventoryViewModelTest | xml=TEST-com.example.Phase72U6PosAndInventoryViewModelTest.xml | src_atTest=9 | tests=9 passed=9 fail=0 err=0 skip=0 | time=9.209s | sha256=1a1410bcc3da96fc6cfb05cfcbaf43c59f2de37253b117a28594a3062b50da9b
+  com.example.Phase72U7ACatalogFoundationTest | xml=TEST-com.example.Phase72U7ACatalogFoundationTest.xml | src_atTest=14 | tests=14 passed=14 fail=0 err=0 skip=0 | time=17.486s | sha256=530479d49153a2d73515ac649484e1ce857ca0c5d5d7924b0bed2282e57d917b
+  com.example.Phase72U7B1CatalogViewModelTest | xml=TEST-com.example.Phase72U7B1CatalogViewModelTest.xml | src_atTest=19 | tests=19 passed=19 fail=0 err=0 skip=0 | time=79.053s | sha256=959383755a91ceb920bb26dfb99b3cc76fdc377f0cf5954cacae655ba7894b72
+  com.example.Phase72U7B2CatalogComposeUiTest | xml=TEST-com.example.Phase72U7B2CatalogComposeUiTest.xml | src_atTest=10 | tests=10 passed=10 fail=0 err=0 skip=0 | time=14.4s | sha256=4daa5263580cdd1c6d18221937972d44307ed5f2ece36f1a842e66768f4de379
+  com.example.Phase72U7CPosBarcodeComposeUiTest | xml=TEST-com.example.Phase72U7CPosBarcodeComposeUiTest.xml | src_atTest=13 | tests=13 passed=13 fail=0 err=0 skip=0 | time=4.064s | sha256=cfb6c6aa74f470100862aa9efd3fd9f83ac9d804843c50fce45a45bc4d30732a
+  com.example.Phase72U7CPosBarcodeViewModelTest | xml=TEST-com.example.Phase72U7CPosBarcodeViewModelTest.xml | src_atTest=16 | tests=16 passed=16 fail=0 err=0 skip=0 | time=16.324s | sha256=6990df7e9b59cd10b17b6e5b9566923cd9b5434c201cadeb641e5570efb8c4e9
+  com.example.Phase72U8AStockOperationsFoundationTest | xml=TEST-com.example.Phase72U8AStockOperationsFoundationTest.xml | src_atTest=14 | tests=14 passed=14 fail=0 err=0 skip=0 | time=14.961s | sha256=e6b23f0757c849a8acaef80bce8ff6421cb59bd4e078df4e167a8fabab6adf92
+  com.example.RestoreConcurrencySafetyTest | xml=TEST-com.example.RestoreConcurrencySafetyTest.xml | src_atTest=11 | tests=11 passed=11 fail=0 err=0 skip=0 | time=16.057s | sha256=b06b82aff455b66014844fd291065b7ed9cfff1aa87e40cbeefaf6733e38088a
+  com.example.SmartGroceryFoundationTest | xml=TEST-com.example.SmartGroceryFoundationTest.xml | src_atTest=5 | tests=5 passed=5 fail=0 err=0 skip=0 | time=3.722s | sha256=c61cbb8ad75d7f2d6b96ccb463f5d9503a9e742f3590bad52a9044751588428e
+  com.example.StoreSetupAndSettingsTest | xml=TEST-com.example.StoreSetupAndSettingsTest.xml | src_atTest=8 | tests=8 passed=8 fail=0 err=0 skip=0 | time=5.723s | sha256=93f806d530277fb8a2c96460d1d83329e5074697e173d7f2c840dd5e56679c28
+  com.example.data.repository.Phase72U5FefoSaleAutoAllocationTest | xml=TEST-com.example.data.repository.Phase72U5FefoSaleAutoAllocationTest.xml | src_atTest=17 | tests=17 passed=17 fail=0 err=0 skip=0 | time=12.738s | sha256=7c5e37a5d35b1715a4349cbc20a93cb74f541e9631bf1d33b99d6b6f711e6302
+SUMMARY: src_classes=23 xml_classes=23 missing=[] extra=[] count_mismatch=[]
+GRAND_TOTAL: tests=281 passed=281 failures=0 errors=0 skipped=0
+GRADLE_HTML_REPORT: tests=281 failures=0 ignored=?
+=== APK_VERIFICATION ===
+  path=app/build/outputs/apk/debug/app-debug.apk (abs=/app/applet/app/build/outputs/apk/debug/app-debug.apk)
+  size_bytes=20223733
+  mtime_utc=2026-12-13T22:14:22.872589+00:00
+  sha256=a6aa06e3e91911f421036e16a07c92ee578069bd6a9399d37edbe8515c0e0fd9
+  matches_recorded=True
+  prod_files_newer_than_apk=0
+=== SNAPSHOT_DIFF_VS_PRE_C2 ===
+  pre_c2_count=153 post_final_count=153 added=0 deleted=0 modified=4
+  MODIFIED: ./app/src/main/java/com/example/data/repository/StockMovementPostingEngine.kt
+    PRE_C2    : 262764a38798b5b4327db8900de34796e6f8c4af0d1b28bfad9f52cacd1a1d97
+    POST_FINAL: ca00e9442aaf8a6cc8f9c0d31362dd2912374f764a90adfab6545e73f970d6fc
+  MODIFIED: ./app/src/test/java/com/example/Phase72U4ExpiredBatchSaleBlockTest.kt
+    PRE_C2    : 707a37a75552f86d995ef8479e2f7fd139d11750e9eeb8e56e1ace984f9ec34d
+    POST_FINAL: 59836db5e462de1a419d2cf665197cfc819f86dbd3bd4b786d91d68ca0826f11
+  MODIFIED: ./app/src/test/java/com/example/Phase72U7ACatalogFoundationTest.kt
+    PRE_C2    : ceaef367a73fa6fa04b103bdc748d9591c3da3e191f94d5b862fa108e0ef91bc
+    POST_FINAL: 701f19aa0e93766592f3c3b14b03d9e3a69f2884f5e3a260cc09400ace374a2d
+  MODIFIED: ./app/src/test/java/com/example/Phase72U8AStockOperationsFoundationTest.kt
+    PRE_C2    : b00e2ae35c7eaf4ca5f175fb3ea068d9f8170a3ae2fea28a4a33b1275d0f17f7
+    POST_FINAL: eaff5ea45539693bb01d28584341f6af634952e1d63ed8806d9be411e5f7e17a
+  RESTRICTED ./PROJECT_STATUS.md: unchanged=True sha256=ebe74ceb29c0cd67424ddd8f120ae052234bd987b74f7a3df136dfe9d015d9de
+  RESTRICTED ./app/schemas/com.example.data.local.database.SmartGroceryDatabase/3.json: unchanged=True sha256=61ea7aa1b448bf65c48dd0fa4c4ae52c52b0a9f8adc17786735249fe35d2cd2b
+=== TOP_LEVEL_HIDDEN_ENTRIES === ['.backups', '.build-outputs', '.env.example', '.gitignore', '.gradle', '.kotlin']
+=== INCLUDED_HIDDEN_FILES_IN_SNAPSHOT (3) === ['./.env.example', './.gitignore', './app/.gitignore']

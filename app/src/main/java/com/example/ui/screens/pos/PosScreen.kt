@@ -1,5 +1,6 @@
 package com.example.ui.screens.pos
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,9 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -32,19 +37,31 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +106,10 @@ fun PosScreen(
         onDismissError = viewModel::onDismissError,
         onDismissLastPostedSale = viewModel::onDismissLastPostedSale,
         onOpenSettings = onOpenSettings,
-        onOpenInventory = onOpenInventory
+        onOpenInventory = onOpenInventory,
+        onBarcodeInputChange = viewModel::onBarcodeInputChange,
+        onSubmitBarcode = viewModel::onSubmitBarcodeInput,
+        onDismissBarcodeError = viewModel::onDismissBarcodeError
     )
 }
 
@@ -109,7 +129,10 @@ fun PosScreenContent(
     onDismissError: () -> Unit,
     onDismissLastPostedSale: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenInventory: () -> Unit
+    onOpenInventory: () -> Unit,
+    onBarcodeInputChange: (String) -> Unit = {},
+    onSubmitBarcode: () -> Unit = {},
+    onDismissBarcodeError: () -> Unit = {}
 ) {
     val currency = uiState.storeCurrency
     val taxRateDisplay = uiState.storeDefaultTaxRatePercent.stripTrailingZeros().toPlainString()
@@ -206,6 +229,9 @@ fun PosScreenContent(
                             uiState = uiState,
                             currency = currency,
                             onSearchQueryChange = onSearchQueryChange,
+                            onBarcodeInputChange = onBarcodeInputChange,
+                            onSubmitBarcode = onSubmitBarcode,
+                            onDismissBarcodeError = onDismissBarcodeError,
                             onAddProductToCart = onAddProductToCart,
                             onOpenInventory = onOpenInventory,
                             modifier = Modifier.weight(1.25f)
@@ -230,6 +256,9 @@ fun PosScreenContent(
                             uiState = uiState,
                             currency = currency,
                             onSearchQueryChange = onSearchQueryChange,
+                            onBarcodeInputChange = onBarcodeInputChange,
+                            onSubmitBarcode = onSubmitBarcode,
+                            onDismissBarcodeError = onDismissBarcodeError,
                             onAddProductToCart = onAddProductToCart,
                             onOpenInventory = onOpenInventory,
                             modifier = Modifier.fillMaxWidth()
@@ -256,22 +285,222 @@ fun PosScreenContent(
     }
 }
 
+private class BarcodeSubmitDeduplicator(
+    private val imeDedupeWindowMs: Long = 350L
+) {
+    private var suppressNextImeDone: Boolean = false
+    private var lastKeyDownSubmitUptimeMs: Long = 0L
+
+    fun onKeyDownSubmit(submit: () -> Unit) {
+        suppressNextImeDone = true
+        lastKeyDownSubmitUptimeMs = SystemClock.uptimeMillis()
+        submit()
+    }
+
+    fun onImeDoneSubmit(submit: () -> Unit) {
+        val elapsed = SystemClock.uptimeMillis() - lastKeyDownSubmitUptimeMs
+        if (suppressNextImeDone && elapsed in 0L..imeDedupeWindowMs) {
+            suppressNextImeDone = false
+            return
+        }
+        suppressNextImeDone = false
+        submit()
+    }
+
+    fun onInputMutated() {
+        suppressNextImeDone = false
+    }
+}
+
+@Composable
+private fun PosBarcodeInputBar(
+    barcodeInput: String,
+    barcodeError: String?,
+    isScanning: Boolean,
+    enabled: Boolean,
+    onBarcodeInputChange: (String) -> Unit,
+    onSubmitBarcode: () -> Unit,
+    onDismissBarcodeError: () -> Unit
+) {
+    val deduplicator = remember { BarcodeSubmitDeduplicator() }
+    val canSubmit = enabled && barcodeInput.isNotBlank()
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ErpSpacing.xxs)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ErpSpacing.xs)
+        ) {
+            OutlinedTextField(
+                value = barcodeInput,
+                onValueChange = { raw ->
+                    // D6-B: تنظيف CR/LF دون تنفيذ الإضافة تلقائياً من onValueChange
+                    deduplicator.onInputMutated()
+                    val cleaned = raw.replace("\r", "").replace("\n", "")
+                    onBarcodeInputChange(cleaned)
+                },
+                label = {
+                    Text(
+                        text = "مسح أو إدخال الباركود (HID / يدوي)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                placeholder = {
+                    Text(
+                        text = "امسح بالماسح ثم Enter أو أدخل الباركود",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = "ماسح الباركود"
+                    )
+                },
+                trailingIcon = {
+                    if (barcodeInput.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                deduplicator.onInputMutated()
+                                onBarcodeInputChange("")
+                                onDismissBarcodeError()
+                            },
+                            enabled = enabled,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("pos_barcode_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "مسح حقل الباركود"
+                            )
+                        }
+                    }
+                },
+                isError = barcodeError != null,
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (canSubmit) {
+                            deduplicator.onImeDoneSubmit(onSubmitBarcode)
+                        }
+                    }
+                ),
+                shape = MaterialTheme.shapes.medium,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .onPreviewKeyEvent { keyEvent ->
+                        val isEnterKey = keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter
+                        if (!isEnterKey) {
+                            false
+                        } else {
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                keyEvent.nativeKeyEvent.repeatCount == 0 &&
+                                canSubmit
+                            ) {
+                                deduplicator.onKeyDownSubmit(onSubmitBarcode)
+                            }
+                            // استهلاك KeyDown وKeyUp وrepeatCount > 0 لمنع التكرار أو التسرب
+                            true
+                        }
+                    }
+                    .testTag("pos_barcode_input")
+            )
+
+            Button(
+                onClick = {
+                    if (canSubmit) {
+                        deduplicator.onInputMutated()
+                        onSubmitBarcode()
+                    }
+                },
+                enabled = canSubmit,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .heightIn(min = ErpSizes.minTouchTarget)
+                    .testTag("pos_barcode_submit_button")
+            ) {
+                if (isScanning) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = "إضافة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (barcodeError != null) {
+            Text(
+                text = barcodeError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = ErpSpacing.xxs)
+                    .testTag("pos_barcode_error_text")
+            )
+        }
+    }
+}
+
 @Composable
 private fun PosCatalogSection(
     uiState: PosUiState,
     currency: Currency,
     onSearchQueryChange: (String) -> Unit,
+    onBarcodeInputChange: (String) -> Unit,
+    onSubmitBarcode: () -> Unit,
+    onDismissBarcodeError: () -> Unit,
     onAddProductToCart: (String) -> Unit,
     onOpenInventory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ErpSectionCard(
         title = "البحث السريع ودليل الأصناف",
-        subtitle = "اختر الصنف لإضافته إلى سلة الصرف بالتخصيص التلقائي FEFO",
+        subtitle = "امسح الباركود أو اختر الصنف لإضافته إلى سلة الصرف بالتخصيص التلقائي FEFO",
         icon = Icons.Rounded.QrCodeScanner,
         modifier = modifier
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(ErpSpacing.sm)) {
+            // D1-A + D4-A: حقل باركود مستقل أعلى البحث النصي ومخفي لغير المخولين بالبيع أو أثناء التعافي
+            if (!uiState.isRecoveryUnverified && uiState.canRecordSales) {
+                PosBarcodeInputBar(
+                    barcodeInput = uiState.barcodeInput,
+                    barcodeError = uiState.barcodeError,
+                    isScanning = uiState.isScanningBarcode,
+                    enabled = !uiState.isSubmitting,
+                    onBarcodeInputChange = onBarcodeInputChange,
+                    onSubmitBarcode = onSubmitBarcode,
+                    onDismissBarcodeError = onDismissBarcodeError
+                )
+            }
+
             ErpTextField(
                 value = uiState.searchQuery,
                 onValueChange = onSearchQueryChange,

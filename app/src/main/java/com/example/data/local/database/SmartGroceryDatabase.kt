@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.AuditLogDao
 import com.example.data.local.dao.BackupRecordDao
+import com.example.data.local.dao.CatalogDao
 import com.example.data.local.dao.CurrencyDao
 import com.example.data.local.dao.ProductCategoryDao
 import com.example.data.local.dao.ProductDao
@@ -71,6 +72,7 @@ abstract class SmartGroceryDatabase : RoomDatabase() {
     abstract fun unitOfMeasureDao(): UnitOfMeasureDao
     abstract fun productDao(): ProductDao
     abstract fun stockLedgerDao(): StockLedgerDao
+    abstract fun catalogDao(): CatalogDao
 
     companion object {
         const val DATABASE_NAME = "smart_grocery_erp.db"

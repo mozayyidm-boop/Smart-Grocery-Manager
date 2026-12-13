@@ -16,10 +16,13 @@ enum class AuditAction(val arabicTitle: String) {
     PERMISSION_DENIED("رفض محاولة غير مصرح بها"),
     WAREHOUSE_CREATED("إضافة مستودع"),
     CATEGORY_CREATED("إضافة تصنيف منتجات"),
+    CATEGORY_UPDATED("تعديل تصنيف منتجات"),
     UOM_CREATED("إضافة وحدة قياس"),
+    UOM_UPDATED("تعديل وحدة قياس"),
     PRODUCT_CREATED("إضافة صنف جديد"),
     PRODUCT_UPDATED("تعديل بيانات صنف"),
     PRODUCT_ARCHIVED("أرشفة صنف"),
+    PRODUCT_UNARCHIVED("إلغاء أرشفة صنف"),
     STOCK_MOVEMENT_POSTED("ترحيل حركة مخزون"),
     SECURITY_KEY_REENROLLED("إعادة تأسيس مفتاح الاستعادة");
 

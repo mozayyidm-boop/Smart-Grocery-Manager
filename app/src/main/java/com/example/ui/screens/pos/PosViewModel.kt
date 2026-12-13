@@ -6,6 +6,7 @@ import com.example.core.feedback.FeedbackManager
 import com.example.core.money.Money
 import com.example.core.result.AppErrorCode
 import com.example.core.result.AppResult
+import com.example.data.local.database.RecoveryUnverifiedException
 import com.example.domain.inventory.FefoAllocator
 import com.example.domain.inventory.WacCalculator
 import com.example.domain.model.Currency
@@ -27,6 +28,7 @@ import com.example.domain.repository.UserRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +38,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -46,6 +50,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * مفتاح نطاق الجلسة الشامل لنقطة البيع: أي تغيير في أي حقل يمسح فوراً السلة والمعاينات وملخص الصرف والحمولة المجمدة.
@@ -203,6 +208,9 @@ data class PosUiState(
     val selectedWarehouseId: String? = null,
     val catalogRows: List<PosCatalogProductItem> = emptyList(),
     val searchQuery: String = "",
+    val barcodeInput: String = "",
+    val isScanningBarcode: Boolean = false,
+    val barcodeError: String? = null,
     val cartLines: List<PosCartLine> = emptyList(),
     val fefoPreviewByProductId: Map<String, PosFefoPreviewState> = emptyMap(),
     val saleNotes: String = "",
@@ -220,6 +228,12 @@ data class PosUiState(
             activeUser?.isActive == true &&
             (activeUser.hasPermission(Permission.RECORD_SALES) ||
                 activeUser.hasPermission(Permission.MANAGE_INVENTORY))
+
+    val canScanBarcode: Boolean
+        get() = canRecordSales &&
+            !isRecoveryUnverified &&
+            !isSubmitting &&
+            !storeId.isNullOrBlank()
 
     val canPlanFefoDispatch: Boolean
         get() = canRecordSales
@@ -321,20 +335,48 @@ private data class PosDraftBundle(
     val pendingPayload: PendingSalePayload?
 )
 
+private data class PosBarcodeBundle(
+    val input: String,
+    val isScanning: Boolean,
+    val error: String?
+)
+
+private data class PosAuxiliaryBundle(
+    val lastPostedSale: PosSaleDispatchSummary?,
+    val lastError: PosUiError?,
+    val barcode: PosBarcodeBundle
+)
+
+private data class BarcodeScanRequest(
+    val normalizedBarcode: String,
+    val storeId: String,
+    val capturedScope: PosSessionScopeKey,
+    val capturedGeneration: Long,
+    val capturedInputRevision: Long,
+    val clearInputOnSuccess: Boolean
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosViewModel(
     storeRepository: StoreRepository,
     userRepository: UserRepository,
     private val inventoryRepository: InventoryRepository,
-    isRecoveryUnverifiedFlow: StateFlow<Boolean>,
+    private val isRecoveryUnverifiedFlow: StateFlow<Boolean>,
     private val currentEpochDayProvider: () -> Long,
     private val feedbackManager: FeedbackManager,
     private val clockMillisProvider: () -> Long = { System.currentTimeMillis() },
     private val uuidProvider: () -> String = { UUID.randomUUID().toString() }
 ) : ViewModel() {
 
+    companion object {
+        internal const val BARCODE_QUEUE_CAPACITY: Int = 32
+    }
+
     private val selectedWarehouseIdFlow = MutableStateFlow<String?>(null)
     private val searchQueryFlow = MutableStateFlow("")
+    private val barcodeInputFlow = MutableStateFlow("")
+    private val isScanningBarcodeFlow = MutableStateFlow(false)
+    private val barcodeErrorFlow = MutableStateFlow<String?>(null)
     private val cartLinesFlow = MutableStateFlow<List<PosCartLine>>(emptyList())
     private val fefoPreviewFlow = MutableStateFlow<Map<String, PosFefoPreviewState>>(emptyMap())
     private val saleNotesFlow = MutableStateFlow("")
@@ -345,6 +387,12 @@ class PosViewModel(
 
     private val submitLock = AtomicBoolean(false)
     private val previewJobs = ConcurrentHashMap<String, Job>()
+    private val sessionGeneration = AtomicLong(0L)
+    private val barcodeInputRevision = AtomicLong(0L)
+    private val barcodeQueueLock = Any()
+    private var barcodeChannel: Channel<BarcodeScanRequest> = Channel(capacity = BARCODE_QUEUE_CAPACITY)
+    private var barcodeProcessorJob: Job? = null
+    @Volatile
     private var latestUnitsById: Map<String, UnitOfMeasure> = emptyMap()
 
     @Volatile
@@ -390,23 +438,15 @@ class PosViewModel(
                 }
             }
         }
-
-    init {
-        viewModelScope.launch {
-            sessionContextFlow
-                .map { it.scopeKey }
-                .distinctUntilChanged()
-                .collect { newScope ->
-                    val previous = latestScopeKey
-                    latestScopeKey = newScope
-                    if (previous != newScope) {
-                        wipeSessionSensitiveState(
-                            resetWarehouse = newScope.isRecoveryUnverified || previous.storeId != newScope.storeId
-                        )
-                    }
-                }
+        .distinctUntilChanged()
+        .onEach { ctx ->
+            synchronizeSessionScope(ctx.scopeKey)
         }
-    }
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            replay = 1
+        )
 
     private val draftBundleFlow: Flow<PosDraftBundle> = combine(
         cartLinesFlow,
@@ -421,6 +461,30 @@ class PosViewModel(
             notes = notes,
             isSubmitting = submitting,
             pendingPayload = pendingPayload
+        )
+    }
+
+    private val barcodeBundleFlow: Flow<PosBarcodeBundle> = combine(
+        barcodeInputFlow,
+        isScanningBarcodeFlow,
+        barcodeErrorFlow
+    ) { input, scanning, error ->
+        PosBarcodeBundle(
+            input = input,
+            isScanning = scanning,
+            error = error
+        )
+    }
+
+    private val auxiliaryBundleFlow: Flow<PosAuxiliaryBundle> = combine(
+        lastPostedSaleFlow,
+        lastErrorFlow,
+        barcodeBundleFlow
+    ) { postedSale, lastError, barcode ->
+        PosAuxiliaryBundle(
+            lastPostedSale = postedSale,
+            lastError = lastError,
+            barcode = barcode
         )
     }
 
@@ -482,9 +546,11 @@ class PosViewModel(
                         operationalBalancesFlow,
                         searchQueryFlow,
                         draftBundleFlow,
-                        lastPostedSaleFlow,
-                        lastErrorFlow
-                    ) { balances, query, draft, rawPostedSale, rawError ->
+                        auxiliaryBundleFlow
+                    ) { balances, query, draft, aux ->
+                        val rawPostedSale = aux.lastPostedSale
+                        val rawError = aux.lastError
+                        val barcodeState = aux.barcode
                         val unitMap = bundle.units.associateBy { it.unitId }
                         val balanceMap = balances.associateBy { it.productId }
                         val trimmed = query.trim()
@@ -541,6 +607,9 @@ class PosViewModel(
                             selectedWarehouseId = resolvedWarehouse?.warehouseId,
                             catalogRows = catalogRows,
                             searchQuery = query,
+                            barcodeInput = barcodeState.input,
+                            isScanningBarcode = barcodeState.isScanning,
+                            barcodeError = barcodeState.error,
                             cartLines = draft.cartLines,
                             fefoPreviewByProductId = draft.previews,
                             saleNotes = draft.notes,
@@ -596,28 +665,343 @@ class PosViewModel(
         addProductInternal(storeId = storeId, product = item.product, preferredUnitId = null)
     }
 
-    fun onAddProductByBarcode(rawBarcode: String) {
-        if (isMutationFrozen()) return
+    fun onBarcodeInputChange(raw: String) {
+        if (isMutationFrozen() || isRecoveryUnverifiedFlow.value) return
         val state = uiState.value
-        if (!state.canRecordSales) return
-        val storeId = state.storeId ?: return
-        val normalized = rawBarcode.trim()
+        if (!state.canScanBarcode) return
+        // D6-B: تنظيف محارف CR/LF دون تنفيذ إضافة تلقائية من onValueChange
+        val cleaned = raw.replace("\r", "").replace("\n", "")
+        if (barcodeInputFlow.value != cleaned) {
+            barcodeInputRevision.incrementAndGet()
+            barcodeInputFlow.value = cleaned
+        }
+        if (barcodeErrorFlow.value != null) {
+            barcodeErrorFlow.value = null
+        }
+    }
+
+    fun onDismissBarcodeError() {
+        barcodeErrorFlow.value = null
+    }
+
+    fun onSubmitBarcodeInput() {
+        enqueueBarcodeScan(
+            rawBarcode = barcodeInputFlow.value,
+            clearInputOnSuccess = true
+        )
+    }
+
+    fun onAddProductByBarcode(rawBarcode: String) {
+        enqueueBarcodeScan(
+            rawBarcode = rawBarcode,
+            clearInputOnSuccess = false
+        )
+    }
+
+    private fun enqueueBarcodeScan(
+        rawBarcode: String,
+        clearInputOnSuccess: Boolean
+    ) {
+        if (isMutationFrozen() || isRecoveryUnverifiedFlow.value) return
+        val state = uiState.value
+        if (!state.canRecordSales || state.isRecoveryUnverified) return
+        val storeId = state.storeId?.takeIf { it.isNotBlank() } ?: return
+
+        val capturedScope = latestScopeKey
+        if (capturedScope.isRecoveryUnverified || !capturedScope.isActive || capturedScope.storeId != storeId) {
+            return
+        }
+
+        // M1: التقاط رقم إصدار حقل الباركود لحظة استقبال الطلب وقبل إدخاله في الطابور
+        val capturedInputRevision = barcodeInputRevision.get()
+
+        // تنظيف CR/LF أولاً ثم رفض محارف التحكم الأخرى أو الإدخال الفارغ دون أي استعلام DB
+        val withoutLineBreaks = rawBarcode.replace("\r", "").replace("\n", "")
+        if (withoutLineBreaks.any { it.isISOControl() }) {
+            if (barcodeInputRevision.get() == capturedInputRevision) {
+                barcodeErrorFlow.value = "قيمة الباركود تحتوي على محارف تحكم غير صالحة."
+            }
+            return
+        }
+        val normalized = withoutLineBreaks.trim()
         if (normalized.isEmpty()) return
 
-        viewModelScope.launch {
-            val capturedScope = latestScopeKey
-            val found = inventoryRepository.findProductByBarcode(storeId, normalized)
-            if (latestScopeKey != capturedScope || isMutationFrozen()) return@launch
-            if (found == null) {
-                lastErrorFlow.value = PosUiError(
-                    code = AppErrorCode.NOT_FOUND,
-                    message = "لم يتم العثور على صنف مطابق للباركود \"$normalized\".",
-                    allowsVerbatimRetry = false
-                )
-                return@launch
+        val capturedGeneration = sessionGeneration.get()
+        val request = BarcodeScanRequest(
+            normalizedBarcode = normalized,
+            storeId = storeId,
+            capturedScope = capturedScope,
+            capturedGeneration = capturedGeneration,
+            capturedInputRevision = capturedInputRevision,
+            clearInputOnSuccess = clearInputOnSuccess
+        )
+
+        val enqueued = synchronized(barcodeQueueLock) {
+            if (sessionGeneration.get() != capturedGeneration ||
+                latestScopeKey != capturedScope ||
+                isMutationFrozen() ||
+                isRecoveryUnverifiedFlow.value
+            ) {
+                return
             }
+            ensureBarcodeProcessorLocked()
+            barcodeChannel.trySend(request).isSuccess
+        }
+
+        if (!enqueued) {
+            setBarcodeErrorIfCurrent(
+                request,
+                "طابور مسح الباركود ممتلئ مؤقتاً؛ انتظر لحظة ثم أعد المحاولة."
+            )
+        }
+    }
+
+    private fun ensureBarcodeProcessorLocked() {
+        val existing = barcodeProcessorJob
+        if (existing != null && existing.isActive) return
+        val channelRef = barcodeChannel
+        val job = viewModelScope.launch {
+            try {
+                for (request in channelRef) {
+                    processBarcodeScanRequest(request)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } finally {
+                synchronized(barcodeQueueLock) {
+                    if (barcodeChannel === channelRef) {
+                        isScanningBarcodeFlow.value = false
+                    }
+                }
+            }
+        }
+        barcodeProcessorJob = job
+    }
+
+    private fun isRequestStillValid(request: BarcodeScanRequest): Boolean =
+        sessionGeneration.get() == request.capturedGeneration &&
+            latestScopeKey == request.capturedScope &&
+            !request.capturedScope.isRecoveryUnverified &&
+            !isRecoveryUnverifiedFlow.value &&
+            !isMutationFrozen() &&
+            uiState.value.canRecordSales &&
+            uiState.value.storeId == request.storeId
+
+    private fun setBarcodeErrorIfCurrent(request: BarcodeScanRequest, message: String) {
+        if (isRequestStillValid(request) && barcodeInputRevision.get() == request.capturedInputRevision) {
+            barcodeErrorFlow.value = message
+        }
+    }
+
+    private suspend fun processBarcodeScanRequest(request: BarcodeScanRequest) {
+        // L1: التحقق من الجيل وضبط isScanningBarcodeFlow داخل نفس قفل الطابور
+        val startedScanning = synchronized(barcodeQueueLock) {
+            if (sessionGeneration.get() != request.capturedGeneration || !isRequestStillValid(request)) {
+                false
+            } else {
+                isScanningBarcodeFlow.value = true
+                true
+            }
+        }
+        if (!startedScanning) return
+
+        try {
+            val found = try {
+                inventoryRepository.findProductByBarcode(request.storeId, request.normalizedBarcode)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RecoveryUnverifiedException) {
+                return
+            } catch (_: Exception) {
+                setBarcodeErrorIfCurrent(request, "تعذر البحث عن الباركود حالياً؛ حاول مجدداً.")
+                return
+            }
+
+            if (!isRequestStillValid(request)) return
+
+            if (found == null) {
+                setBarcodeErrorIfCurrent(
+                    request,
+                    "لم يتم العثور على صنف مطابق للباركود \"${request.normalizedBarcode}\"."
+                )
+                return
+            }
+
             val (product, barcode) = found
-            addProductInternal(storeId = storeId, product = product, preferredUnitId = barcode.unitId)
+            if (product.storeId != request.storeId ||
+                barcode.storeId != request.storeId ||
+                barcode.productId != product.productId
+            ) {
+                setBarcodeErrorIfCurrent(
+                    request,
+                    "بيانات الباركود غير متطابقة مع الصنف أو نطاق المتجر النشط."
+                )
+                return
+            }
+
+            if (product.isArchived || !product.isActive) {
+                setBarcodeErrorIfCurrent(
+                    request,
+                    "لا يمكن بيع الصنف \"${product.name}\" لأنه مؤرشف أو غير نشط."
+                )
+                return
+            }
+
+            val allConversions = try {
+                inventoryRepository.getUnitConversions(request.storeId, product.productId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RecoveryUnverifiedException) {
+                return
+            } catch (_: Exception) {
+                setBarcodeErrorIfCurrent(request, "تعذر تحميل وحدات الصنف حالياً؛ حاول مجدداً.")
+                return
+            }
+
+            if (!isRequestStillValid(request)) return
+
+            val unitsById = try {
+                val dbUnits = inventoryRepository.getUnits(request.storeId)
+                val resolvedMap = dbUnits.associateBy { it.unitId }
+                if (isRequestStillValid(request)) {
+                    latestUnitsById = resolvedMap
+                }
+                resolvedMap
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RecoveryUnverifiedException) {
+                return
+            } catch (_: Exception) {
+                latestUnitsById
+            }
+
+            if (!isRequestStillValid(request)) return
+
+            val targetUnitId = barcode.unitId
+            val targetUnit = unitsById[targetUnitId]
+            if (targetUnit == null || !targetUnit.isActive) {
+                setBarcodeErrorIfCurrent(
+                    request,
+                    "الوحدة المرتبطة بهذا الباركود غير نشطة أو غير متوفرة حالياً."
+                )
+                return
+            }
+
+            val isBaseTarget = targetUnitId == product.baseUnitId
+            val matchingUnitConversions = allConversions.filter {
+                it.storeId == request.storeId &&
+                    it.productId == product.productId &&
+                    it.unitId == targetUnitId
+            }
+
+            if (isBaseTarget) {
+                val activeBaseMatches = matchingUnitConversions.filter { it.isActive }
+                if (matchingUnitConversions.isNotEmpty() && activeBaseMatches.isEmpty()) {
+                    setBarcodeErrorIfCurrent(
+                        request,
+                        "الوحدة الأساسية المرتبطة بهذا الباركود معطّلة لهذا الصنف."
+                    )
+                    return
+                }
+                if (activeBaseMatches.size > 1) {
+                    setBarcodeErrorIfCurrent(
+                        request,
+                        "توجد تحويلات متعارضة للوحدة المرتبطة بهذا الباركود."
+                    )
+                    return
+                }
+            } else {
+                val activeSubMatches = matchingUnitConversions.filter { it.isActive }
+                if (activeSubMatches.isEmpty()) {
+                    setBarcodeErrorIfCurrent(
+                        request,
+                        "الوحدة الفرعية المرتبطة بهذا الباركود غير نشطة أو غير مفعّلة لهذا الصنف."
+                    )
+                    return
+                }
+                if (activeSubMatches.size > 1) {
+                    setBarcodeErrorIfCurrent(
+                        request,
+                        "توجد تحويلات متعارضة للوحدة الفرعية المرتبطة بهذا الباركود."
+                    )
+                    return
+                }
+            }
+
+            val unitOptions = buildUnitOptions(product, allConversions, unitsById)
+            val chosenUnit = unitOptions.firstOrNull { it.unitId == targetUnitId }
+            if (chosenUnit == null) {
+                setBarcodeErrorIfCurrent(request, "لا توجد وحدة بيع نشطة مطابقة للباركود الممسوح.")
+                return
+            }
+
+            if (!isRequestStillValid(request)) return
+
+            var rejectedInvalidExistingLine = false
+            val updated = cartLinesFlow.updateAndGet { current ->
+                // L2: إعادة تصفير العلم في بداية كل محاولة CAS داخل updateAndGet
+                rejectedInvalidExistingLine = false
+                val existingIdx = current.indexOfFirst {
+                    it.product.productId == product.productId && it.selectedUnit.unitId == chosenUnit.unitId
+                }
+
+                if (existingIdx >= 0) {
+                    val existing = current[existingIdx]
+                    val existingQty = existing.parsedQty
+                    // D3-A: رفض التراكم عند وجود كمية غير صالحة في السطر المطابق دون استبدالها بصمت
+                    if (existingQty == null || existing.validationError != null) {
+                        rejectedInvalidExistingLine = true
+                        current
+                    } else {
+                        val nextQty = existingQty.add(BigDecimal.ONE)
+                        val nextText = nextQty.stripTrailingZeros().toPlainString()
+                        current.toMutableList().apply {
+                            this[existingIdx] = validateCartLine(
+                                existing.copy(qtyInput = nextText)
+                            )
+                        }
+                    }
+                } else {
+                    current + validateCartLine(
+                        PosCartLine(
+                            lineKey = "LINE-${uuidProvider().take(8)}",
+                            product = product,
+                            availableUnits = unitOptions,
+                            selectedUnit = chosenUnit,
+                            qtyInput = "1",
+                            parsedQty = BigDecimal.ONE,
+                            validationError = null
+                        )
+                    )
+                }
+            }
+
+            if (rejectedInvalidExistingLine) {
+                setBarcodeErrorIfCurrent(
+                    request,
+                    "السطر الحالي للصنف \"${product.name}\" يحتوي على كمية غير صالحة؛ يرجى تصحيحها قبل إعادة المسح."
+                )
+                return
+            }
+
+            // D2-A + M1: تفريغ الحقل ومسح خطأ الباركود فقط إذا لم يتغير إصدار الإدخال وكان الطلب من الحقل
+            if (request.clearInputOnSuccess &&
+                barcodeInputRevision.compareAndSet(
+                    request.capturedInputRevision,
+                    request.capturedInputRevision + 1L
+                )
+            ) {
+                barcodeInputFlow.value = ""
+                barcodeErrorFlow.value = null
+            }
+            invalidatePendingSaleAndErrors()
+            refreshPreviewForProduct(product.productId, updated)
+        } finally {
+            synchronized(barcodeQueueLock) {
+                if (sessionGeneration.get() == request.capturedGeneration) {
+                    isScanningBarcodeFlow.value = false
+                }
+            }
         }
     }
 
@@ -628,14 +1012,33 @@ class PosViewModel(
     ) {
         viewModelScope.launch {
             val capturedScope = latestScopeKey
-            val conversions = inventoryRepository.getUnitConversions(storeId, product.productId)
-                .filter { it.isActive }
-            if (latestScopeKey != capturedScope || isMutationFrozen()) return@launch
+            val capturedGeneration = sessionGeneration.get()
+            val allConversions = try {
+                inventoryRepository.getUnitConversions(storeId, product.productId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RecoveryUnverifiedException) {
+                return@launch
+            }
+            val unitsById = latestUnitsById.ifEmpty {
+                try {
+                    inventoryRepository.getUnits(storeId).associateBy { it.unitId }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RecoveryUnverifiedException) {
+                    return@launch
+                }
+            }
+            if (latestScopeKey != capturedScope ||
+                sessionGeneration.get() != capturedGeneration ||
+                isMutationFrozen()
+            ) return@launch
 
-            val unitOptions = buildUnitOptions(product, conversions)
+            val unitOptions = buildUnitOptions(product, allConversions, unitsById)
             val chosenUnit = unitOptions.firstOrNull { it.unitId == preferredUnitId }
                 ?: unitOptions.firstOrNull { it.isBaseUnit }
-                ?: unitOptions.first()
+                ?: unitOptions.firstOrNull()
+                ?: return@launch
 
             val updated = cartLinesFlow.updateAndGet { current ->
                 val existingIdx = current.indexOfFirst {
@@ -683,14 +1086,33 @@ class PosViewModel(
 
         viewModelScope.launch {
             val capturedScope = latestScopeKey
-            val conversions = inventoryRepository.getUnitConversions(storeId, item.product.productId)
-                .filter { it.isActive }
-            if (latestScopeKey != capturedScope || isMutationFrozen()) return@launch
+            val capturedGeneration = sessionGeneration.get()
+            val allConversions = try {
+                inventoryRepository.getUnitConversions(storeId, item.product.productId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RecoveryUnverifiedException) {
+                return@launch
+            }
+            val unitsById = latestUnitsById.ifEmpty {
+                try {
+                    inventoryRepository.getUnits(storeId).associateBy { it.unitId }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RecoveryUnverifiedException) {
+                    return@launch
+                }
+            }
+            if (latestScopeKey != capturedScope ||
+                sessionGeneration.get() != capturedGeneration ||
+                isMutationFrozen()
+            ) return@launch
 
-            val unitOptions = buildUnitOptions(item.product, conversions)
+            val unitOptions = buildUnitOptions(item.product, allConversions, unitsById)
             val chosenUnit = unitOptions.firstOrNull { it.unitId == preferredUnitId }
                 ?: unitOptions.firstOrNull { it.isBaseUnit }
-                ?: unitOptions.first()
+                ?: unitOptions.firstOrNull()
+                ?: return@launch
 
             val newLine = validateCartLine(
                 PosCartLine(
@@ -1091,7 +1513,7 @@ class PosViewModel(
         cartSnapshot: List<PosCartLine>,
         overrideWarehouseId: String? = null
     ) {
-        val productLines = cartSnapshot.filter { it.product.productId == productId }
+        val productLines = cartLinesFlow.value.filter { it.product.productId == productId }
         if (productLines.isEmpty()) {
             previewJobs.remove(productId)?.cancel()
             fefoPreviewFlow.update { it - productId }
@@ -1213,10 +1635,14 @@ class PosViewModel(
 
     private fun buildUnitOptions(
         product: Product,
-        conversions: List<com.example.domain.model.ProductUnitConversion>
+        conversions: List<com.example.domain.model.ProductUnitConversion>,
+        unitsById: Map<String, UnitOfMeasure> = latestUnitsById
     ): List<PosUnitOption> {
-        val mapped = conversions.map { conv ->
-            val uom = latestUnitsById[conv.unitId]
+        val activeConversions = conversions.filter { conv ->
+            conv.isActive && unitsById[conv.unitId]?.isActive == true
+        }
+        val mapped = activeConversions.map { conv ->
+            val uom = unitsById[conv.unitId]
             PosUnitOption(
                 unitId = conv.unitId,
                 unitName = uom?.nameAr ?: conv.unitId,
@@ -1226,21 +1652,26 @@ class PosViewModel(
                 allowFractionalQty = product.allowFractionalQty || (uom?.allowFractionalQty == true)
             )
         }
-        return if (mapped.isNotEmpty()) {
-            mapped
-        } else {
-            val baseUom = latestUnitsById[product.baseUnitId]
-            listOf(
-                PosUnitOption(
-                    unitId = product.baseUnitId,
-                    unitName = baseUom?.nameAr ?: product.baseUnitId,
-                    factorToBase = BigDecimal.ONE,
-                    salePrice = product.defaultSalePrice,
-                    isBaseUnit = true,
-                    allowFractionalQty = product.allowFractionalQty || (baseUom?.allowFractionalQty == true)
-                )
-            )
+        val hasBaseOption = mapped.any { it.unitId == product.baseUnitId }
+        val baseConversionExplicitlyDisabled = conversions.any {
+            (it.isBaseUnit || it.unitId == product.baseUnitId) && !it.isActive
         }
+        if (hasBaseOption || baseConversionExplicitlyDisabled) {
+            return mapped
+        }
+        val baseUom = unitsById[product.baseUnitId]
+        if (baseUom == null || !baseUom.isActive) {
+            return mapped
+        }
+        val baseOption = PosUnitOption(
+            unitId = product.baseUnitId,
+            unitName = baseUom.nameAr,
+            factorToBase = BigDecimal.ONE,
+            salePrice = product.defaultSalePrice,
+            isBaseUnit = true,
+            allowFractionalQty = product.allowFractionalQty || baseUom.allowFractionalQty
+        )
+        return listOf(baseOption) + mapped
     }
 
     private fun validateCartLine(line: PosCartLine): PosCartLine {
@@ -1271,7 +1702,7 @@ class PosViewModel(
     }
 
     private fun isMutationFrozen(): Boolean =
-        submitLock.get() || isSubmittingFlow.value || uiState.value.isRecoveryUnverified
+        submitLock.get() || isSubmittingFlow.value || uiState.value.isRecoveryUnverified || isRecoveryUnverifiedFlow.value
 
     private fun invalidatePendingSaleAndErrors() {
         val existing = pendingSalePayloadFlow.value
@@ -1302,7 +1733,45 @@ class PosViewModel(
         previewJobs.clear()
     }
 
-    private fun wipeSessionSensitiveState(resetWarehouse: Boolean) {
+    private fun synchronizeSessionScope(newScope: PosSessionScopeKey) {
+        val resetWarehouse: Boolean? = synchronized(barcodeQueueLock) {
+            val previous = latestScopeKey
+            if (previous == newScope) {
+                null
+            } else {
+                latestScopeKey = newScope
+                resetBarcodeQueueAndStateLocked()
+                newScope.isRecoveryUnverified || previous.storeId != newScope.storeId
+            }
+        }
+        if (resetWarehouse != null) {
+            wipeRemainingSessionSensitiveState(resetWarehouse = resetWarehouse)
+        }
+    }
+
+    private fun resetBarcodeQueueAndStateLocked() {
+        sessionGeneration.incrementAndGet()
+        barcodeInputRevision.incrementAndGet()
+        val oldChannel = barcodeChannel
+        barcodeProcessorJob?.cancel()
+        barcodeProcessorJob = null
+        oldChannel.close()
+        while (oldChannel.tryReceive().isSuccess) {
+            // تفريغ جميع الطلبات المعلقة من الجلسة السابقة بأمان
+        }
+        barcodeChannel = Channel(capacity = BARCODE_QUEUE_CAPACITY)
+        barcodeInputFlow.value = ""
+        barcodeErrorFlow.value = null
+        isScanningBarcodeFlow.value = false
+    }
+
+    private fun resetBarcodeQueueAndState() {
+        synchronized(barcodeQueueLock) {
+            resetBarcodeQueueAndStateLocked()
+        }
+    }
+
+    private fun wipeRemainingSessionSensitiveState(resetWarehouse: Boolean) {
         cancelAllPreviewJobs()
         cartLinesFlow.value = emptyList()
         fefoPreviewFlow.value = emptyMap()
@@ -1313,6 +1782,11 @@ class PosViewModel(
         if (resetWarehouse) {
             selectedWarehouseIdFlow.value = null
         }
+    }
+
+    private fun wipeSessionSensitiveState(resetWarehouse: Boolean) {
+        resetBarcodeQueueAndState()
+        wipeRemainingSessionSensitiveState(resetWarehouse = resetWarehouse)
     }
 
     private data class EstimatedTotals(

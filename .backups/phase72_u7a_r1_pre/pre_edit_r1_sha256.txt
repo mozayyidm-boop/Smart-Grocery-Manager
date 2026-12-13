@@ -1,0 +1,10 @@
+34d8259a5ab929e7b36ce1656f726b4635e7a0edc0ec7e7a7c538ff226b334e2  app/src/main/java/com/example/data/repository/CatalogRepositoryImpl.kt
+f9bb29bc80cf1d7cf24469075a60116b49c9f60dd117914002b333c5f78c12eb  app/src/test/java/com/example/Phase72U7ACatalogFoundationTest.kt
+2b09f3307cca636fc9af98c714759db279fce7e3f8c2113317eb350f6927a7c7  app/src/main/java/com/example/data/local/dao/CatalogDao.kt
+e8c040e572e880088ef16665ff993d5353e625e1325c2699ffee005bdbe5a799  app/src/main/java/com/example/domain/repository/CatalogRepository.kt
+5eb0c2ef218e5ad7032b12021b832d9c7d66ab73a1068b70d3acc813b3a676bd  app/src/main/java/com/example/domain/usecase/ManageCatalogUseCase.kt
+98312bf2a1bc035c9dcb68d833099918ead39f9b2ac85c0c099ce35f7959976d  app/src/main/java/com/example/data/local/database/SmartGroceryDatabase.kt
+c667103f9d724af3a9616d59c820a3b227f954ea273766d7bca91bb6bec900ff  app/src/main/java/com/example/domain/model/AuditLog.kt
+0d8567c2b8b6fbe01d652c287d25baea31762fc5c42df293c0fd6e29bf839a42  app/src/main/java/com/example/di/AppContainer.kt
+61ea7aa1b448bf65c48dd0fa4c4ae52c52b0a9f8adc17786735249fe35d2cd2b  app/schemas/com.example.data.local.database.SmartGroceryDatabase/3.json
+887238a6f7e9d5853d0555e9baf35d40930c82bf708ff175576bfb88973e342c  PROJECT_STATUS.md

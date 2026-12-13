@@ -167,6 +167,20 @@ interface StockLedgerDao {
     @Query("SELECT COUNT(*) FROM stock_movement_lines WHERE store_id = :storeId AND product_id = :productId")
     suspend fun countLedgerLinesForProduct(storeId: String, productId: String): Int
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM stock_movement_lines
+        WHERE store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+        """
+    )
+    suspend fun countLedgerLinesForProduct(
+        storeId: String,
+        warehouseId: String,
+        productId: String
+    ): Int
+
     @Query("SELECT * FROM stock_movements WHERE store_id = :storeId AND idempotency_key = :idempotencyKey LIMIT 1")
     suspend fun getMovementByIdempotencyKey(storeId: String, idempotencyKey: String): StockMovementEntity?
 
@@ -178,6 +192,26 @@ interface StockLedgerDao {
 
     @Query("SELECT * FROM stock_movement_lines WHERE movement_id = :movementId ORDER BY ledger_seq ASC")
     suspend fun getLinesByMovementId(movementId: String): List<StockMovementLineEntity>
+
+    @Query("SELECT * FROM stock_movement_lines WHERE movement_id = :movementId ORDER BY rowid ASC")
+    suspend fun getLinesByMovementIdInInsertionOrder(movementId: String): List<StockMovementLineEntity>
+
+    @Query(
+        """
+        SELECT unit_cost_base FROM stock_movement_lines
+        WHERE store_id = :storeId
+          AND warehouse_id = :warehouseId
+          AND product_id = :productId
+          AND CAST(unit_cost_base AS REAL) > 0
+        ORDER BY ledger_seq DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLastPositiveUnitCostForProduct(
+        storeId: String,
+        warehouseId: String,
+        productId: String
+    ): BigDecimal?
 
     @Query(
         """

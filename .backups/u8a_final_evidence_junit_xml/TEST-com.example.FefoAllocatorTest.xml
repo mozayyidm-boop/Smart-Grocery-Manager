@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.FefoAllocatorTest" tests="45" skipped="0" failures="0" errors="0" timestamp="2026-12-13T22:31:08.207Z" hostname="localhost" time="0.035">
+  <properties/>
+  <testcase name="precision_batchQty_00001_isAccepted" classname="com.example.FefoAllocatorTest" time="0.016"/>
+  <testcase name="expiryDayItself_isValid_yesterdayIsNot" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="validBatchQty_00001_isAllocatedAndZeroBatchNotCounted" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="singleBatch_partialTake" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_batchQty_100000_isAccepted" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="sumOfValidFourDecimalBatches_matchesExactRequestAndTotal" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="rounding_requested_000004_and_000049_belowHalfUp" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="zeroAndNegativeQtyBatches_areIgnored" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="expiredBatches_areSkippedAndNotCountedAsAvailable" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_multipleInvalidIds_reportedSortedAndDistinct_orderIndependent" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="duplicateBatchId_multipleDuplicates_reportedSortedAndDistinct_orderIndependent" classname="com.example.FefoAllocatorTest" time="0.002"/>
+  <testcase name="precision_invalidBatch_producesNoAllocationEvenWhenStockIsAmple" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="requestExactlyEqualsTotal_succeeds" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="repeatCall_givesIdenticalResults_andDoesNotMutateInput" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="insufficientStock_returnsInsufficientWithoutPartialAllocation" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="precision_isCheckedBeforeInsufficientStockAndTotals" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_comparisonIsExactCaseSensitive" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_batchQty_000005_isRejected" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_isCheckedBeforeExpiryFiltering" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_equalQuantities_returnsDuplicateError" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="requestBiggerThanFirstBatch_spillsToNextBatch" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="rounding_matchesWacCalculatorNormalizeQty_forBoundaryValues" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="fractionalQuantities_fourthDecimalPrecision" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="rounding_negativeRequestAtBoundary_isInvalidQty" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_batchQty_033335_isRejected" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="batchNumberOrdering_isLexicographicAndCaseSensitive_notNumeric" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="invalidRequestedQty_isCheckedBeforeDuplicateBatchId" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_oneCopyZeroQty_stillDuplicateError" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_scaleBelowFourWithSameValue_isAccepted_andValueIsNotChanged" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_batchQty_03334_isAccepted" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_negativeBatchWithBadPrecision_isStillRejected" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="zeroOrNegativeRequest_returnsInvalidQty" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_batchThatNormalizesToZero_isStillRejected" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="shuffledInput_givesIdenticalOutput" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="precision_expiredBatchWithBadPrecision_isStillRejected" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="decimalScale_normalizedToFour_andCompareToSemantics" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="fullTieKey_sameExpiryAndBatchNumber_resolvedByBatchId_orderIndependent" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_oneCopyExpired_stillDuplicateError" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_differentQuantities_noMergeNoSum" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="equalExpiry_tieBreakByBatchNumberThenBatchId" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="multipleBatches_fefoOrder_5_7_3_for_15" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="rounding_requested_000005_roundsUpToOneTenThousandth" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <testcase name="duplicateBatchId_withInsufficientStock_returnsDuplicateNotInsufficient" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="duplicateBatchId_bothCopiesUnusable_stillDuplicateError" classname="com.example.FefoAllocatorTest" time="0.0"/>
+  <testcase name="checkOrder_invalidQty_thenDuplicate_thenPrecision" classname="com.example.FefoAllocatorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

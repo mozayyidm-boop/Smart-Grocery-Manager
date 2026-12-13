@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Inventory2
@@ -56,6 +57,7 @@ import com.example.ui.components.ErpEmptyState
 import com.example.ui.components.ErpKpiCard
 import com.example.ui.components.ErpOutlinedButton
 import com.example.ui.components.ErpPageHeader
+import com.example.ui.components.ErpSecondaryButton
 import com.example.ui.components.ErpSectionCard
 import com.example.ui.components.ErpStatusBadge
 import com.example.ui.components.ErpTextField
@@ -68,7 +70,8 @@ import com.example.ui.theme.ErpTheme
 @Composable
 fun InventoryScreen(
     viewModel: InventoryViewModel,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     InventoryScreenContent(
@@ -78,7 +81,8 @@ fun InventoryScreen(
         onSelectWarehouse = viewModel::onSelectWarehouse,
         onSelectProduct = viewModel::onSelectProduct,
         onDismissProductDetail = viewModel::onDismissProductDetail,
-        onOpenSettings = onOpenSettings
+        onOpenSettings = onOpenSettings,
+        onOpenCatalog = onOpenCatalog
     )
 }
 
@@ -90,7 +94,8 @@ fun InventoryScreenContent(
     onSelectWarehouse: (String) -> Unit,
     onSelectProduct: (String) -> Unit,
     onDismissProductDetail: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {}
 ) {
     val currency = uiState.storeCurrency
 
@@ -127,6 +132,16 @@ fun InventoryScreenContent(
                     modifier = Modifier.testTag("inventory_recovery_banner")
                 )
                 return@Column
+            }
+
+            if (uiState.activeUser?.isActive == true) {
+                ErpSecondaryButton(
+                    text = "إدارة دليل الأصناف والتصنيفات والوحدات",
+                    icon = Icons.Rounded.Category,
+                    onClick = onOpenCatalog,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "inventory_open_catalog_button"
+                )
             }
 
             if (uiState.warehouses.size > 1) {

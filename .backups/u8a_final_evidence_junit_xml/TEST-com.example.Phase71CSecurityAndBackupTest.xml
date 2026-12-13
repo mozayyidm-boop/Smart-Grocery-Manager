@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.Phase71CSecurityAndBackupTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-13T22:33:19.726Z" hostname="localhost" time="15.339">
+  <properties/>
+  <testcase name="fullV3BackupAndStagedAtomicRestore_succeedsOnLiveDbWithMovements_andPreservesAll17TablesAndTriggers" classname="com.example.Phase71CSecurityAndBackupTest" time="1.978"/>
+  <testcase name="baseCurrencyLock_enforcedAcrossAllFourCodeAndDatabasePaths" classname="com.example.Phase71CSecurityAndBackupTest" time="0.629"/>
+  <testcase name="realDiskMigrationV1ToV2ToV3_supportsFullV3OperationsAndStagedBackupRestore" classname="com.example.Phase71CSecurityAndBackupTest" time="0.416"/>
+  <testcase name="duplicateProductInSingleMovement_fractionalUnitRules_allRemainingMovementTypes_andCanonicalIdempotencyHash" classname="com.example.Phase71CSecurityAndBackupTest" time="0.521"/>
+  <testcase name="policyLockedSettings_rejectAllowNegativeStockAndAllowCashierViewCostAcrossAllLayers" classname="com.example.Phase71CSecurityAndBackupTest" time="0.642"/>
+  <testcase name="all16SqliteTriggers_andOptimisticConcurrencyCheck_enforcedDirectlyAtDatabaseLayer" classname="com.example.Phase71CSecurityAndBackupTest" time="1.017"/>
+  <testcase name="rbacSecurityMatrix_blocksAllFinancialCostAndAuditLeaksAcrossAllFiveRoles" classname="com.example.Phase71CSecurityAndBackupTest" time="8.236"/>
+  <testcase name="outboundBatchDeduction_expiryValidation_andClosedHistoricalExchangeRateLookup" classname="com.example.Phase71CSecurityAndBackupTest" time="1.891"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[System.logW: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+java.lang.Throwable: Explicit termination method 'close' not called
+	at dalvik.system.CloseGuard.$$robo$$dalvik_system_CloseGuard$openWithCallSite(CloseGuard.java:288)
+	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java)
+	at dalvik.system.CloseGuard.$$robo$$dalvik_system_CloseGuard$open(CloseGuard.java:257)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.robolectric.shadows.ShadowCloseGuard$CloseGuardReflector$$Reflector23.open(Unknown Source)
+	at org.robolectric.shadows.ShadowCloseGuard.open(ShadowCloseGuard.java:38)
+	at dalvik.system.CloseGuard.open(CloseGuard.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openInner(SQLiteDatabase.java:1192)
+	at android.database.sqlite.SQLiteDatabase.openInner(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$open(SQLiteDatabase.java:1171)
+	at android.database.sqlite.SQLiteDatabase.open(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openDatabase(SQLiteDatabase.java:1035)
+	at android.database.sqlite.SQLiteDatabase.openDatabase(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openDatabase(SQLiteDatabase.java:1024)
+	at android.database.sqlite.SQLiteDatabase.openDatabase(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteOpenHelper.$$robo$$android_database_sqlite_SQLiteOpenHelper$getDatabaseLocked(SQLiteOpenHelper.java:394)
+	at android.database.sqlite.SQLiteOpenHelper.getDatabaseLocked(SQLiteOpenHelper.java)
+	at android.database.sqlite.SQLiteOpenHelper.$$robo$$android_database_sqlite_SQLiteOpenHelper$getWritableDatabase(SQLiteOpenHelper.java:336)
+	at android.database.sqlite.SQLiteOpenHelper.getWritableDatabase(SQLiteOpenHelper.java)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.getWritableOrReadableDatabase(FrameworkSQLiteOpenHelper.android.kt:224)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.innerGetDatabase(FrameworkSQLiteOpenHelper.android.kt:167)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.getSupportDatabase(FrameworkSQLiteOpenHelper.android.kt:141)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper.getWritableDatabase(FrameworkSQLiteOpenHelper.android.kt:96)
+	at com.example.data.local.database.DatabaseHolder.runAsyncStartupVerification(DatabaseHolder.kt:258)
+	at com.example.data.local.database.DatabaseHolder.access$runAsyncStartupVerification(DatabaseHolder.kt:89)
+	at com.example.data.local.database.DatabaseHolder$2.invokeSuspend(DatabaseHolder.kt:203)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+	at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+	at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+	at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:820)
+	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+
+]]></system-err>
+</testsuite>

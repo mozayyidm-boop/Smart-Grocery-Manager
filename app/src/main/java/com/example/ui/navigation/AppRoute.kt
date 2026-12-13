@@ -46,6 +46,7 @@ object AppRoute {
 
     // المخزون والأصناف
     const val INVENTORY = "inventory"
+    const val CATALOG = "catalog"
 
     // المالية والمحاسبة
     const val CASH_BOX = "cash_box"
